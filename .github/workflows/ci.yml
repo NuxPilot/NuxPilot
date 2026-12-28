@@ -1,0 +1,60 @@
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Var names for `wrangler types` come from .dev.vars; the examples carry no secrets.
+      - run: cp workers/engine/.dev.vars.example workers/engine/.dev.vars && cp apps/web/.dev.vars.example apps/web/.dev.vars
+      # Generated binding types (gitignored) and the engine declarations the web app imports.
+      - run: pnpm --filter @nuxpilot/engine types && pnpm --filter @nuxpilot/engine build:types
+      - run: pnpm --filter @nuxpilot/web types
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @nuxpilot/web build
+      # Schema and migrations must agree: fails if drizzle-kit would generate a new migration.
+      - run: pnpm db:generate && git diff --exit-code packages/db/migrations
+
+  # Browser tests against a throwaway local instance with the scripted model (apps/web/e2e).
+  # No Cloudflare credentials: the e2e engine config drops the remote-only bindings.
+  # Two machines, each with its own instance and half of the test files.
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: cp workers/engine/.dev.vars.example workers/engine/.dev.vars && cp apps/web/.dev.vars.example apps/web/.dev.vars
+      - run: pnpm --filter @nuxpilot/engine types && pnpm --filter @nuxpilot/engine build:types
+      - run: pnpm --filter @nuxpilot/web types
+      - run: pnpm --filter @nuxpilot/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @nuxpilot/web test:e2e --shard=${{ matrix.shard }}/2
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            .wrangler/e2e/logs/
+          retention-days: 7

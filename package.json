@@ -1,0 +1,29 @@
+{
+  "name": "nuxpilot",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev:engine": "pnpm --filter @nuxpilot/engine dev",
+    "dev:web": "pnpm --filter @nuxpilot/web dev",
+    "build": "pnpm -r build",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck",
+    "nuxpilot": "node scripts/nuxpilot.mjs",
+    "deploy": "node scripts/nuxpilot.mjs deploy",
+    "db:generate": "pnpm --filter @nuxpilot/db generate",
+    "db:migrate:local": "pnpm --filter @nuxpilot/engine db:migrate:local",
+    "test": "node --test \"scripts/**/*.test.mjs\" && pnpm -r --if-present test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-vue": "10.14.0",
+    "globals": "17.15.1",
+    "typescript-eslint": "8.77.0"
+  }
+}

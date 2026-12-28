@@ -1,0 +1,203 @@
+import { createDb, schema } from "@nuxpilot/db";
+import { and, count, eq, gt, lte } from "drizzle-orm";
+
+/**
+ * Who may talk to the assistant over a messenger. Only accounts linked to a user get a turn.
+ * A stranger gets a one-time code instead; the owner links the account by entering that code in
+ * Settings → Channels, which proves the owner can see that account's chat.
+ */
+
+export const PAIRING_TTL_MS = 60 * 60 * 1000;
+/** Pending requests kept at once, so a flood of strangers cannot fill the table. */
+export const MAX_PENDING = 20;
+
+export interface Sender {
+  platform: string;
+  platformUserId: string;
+  display?: string;
+  threadId?: string;
+}
+
+export interface LinkedIdentity {
+  id: string;
+  userId: string;
+  platform: string;
+  platformUserId: string;
+  display: string | null;
+  threadId: string | null;
+  lastInboundAt: number | null;
+  verifiedAt: number;
+}
+
+const toLinked = (r: typeof schema.channelIdentities.$inferSelect): LinkedIdentity => ({
+  ...r,
+  lastInboundAt: r.lastInboundAt ? r.lastInboundAt.getTime() : null,
+  verifiedAt: r.verifiedAt.getTime(),
+});
+
+/** Codes are typed by a person: ignore spaces and dashes. */
+export const normalizeCode = (code: string) => code.replace(/[\s-]/g, "");
+
+/** "482913" → "482 913", easier to read and type. */
+export const formatCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+
+export function randomCode(): string {
+  const [n] = crypto.getRandomValues(new Uint32Array(1));
+  return String(n! % 1_000_000).padStart(6, "0");
+}
+
+export async function findIdentity(env: Env, platform: string, platformUserId: string): Promise<LinkedIdentity | null> {
+  const row = await createDb(env.DB).query.channelIdentities.findFirst({
+    where: and(eq(schema.channelIdentities.platform, platform), eq(schema.channelIdentities.platformUserId, platformUserId)),
+  });
+  return row ? toLinked(row) : null;
+}
+
+export async function nameIdentity(env: Env, id: string, display: string) {
+  await createDb(env.DB).update(schema.channelIdentities).set({ display: display.slice(0, 120) }).where(eq(schema.channelIdentities.id, id));
+}
+
+/** Remember where and when the account last wrote, for messages the assistant sends first. */
+export async function touchIdentity(env: Env, id: string, threadId: string | undefined, now = Date.now()) {
+  await createDb(env.DB)
+    .update(schema.channelIdentities)
+    .set({ lastInboundAt: new Date(now), ...(threadId ? { threadId } : {}) })
+    .where(eq(schema.channelIdentities.id, id));
+}
+
+export type PairingResult = { code: string; expiresAt: number } | { limited: true };
+
+/**
+ * The sender's code: the one already issued while it is valid, else a new one. Refuses when too
+ * many requests are pending.
+ */
+export async function requestPairing(env: Env, sender: Sender, now = Date.now()): Promise<PairingResult> {
+  const db = createDb(env.DB);
+  const t = schema.pairingRequests;
+  await db.delete(t).where(lte(t.expiresAt, new Date(now)));
+
+  const existing = await db.query.pairingRequests.findFirst({
+    where: and(eq(t.platform, sender.platform), eq(t.platformUserId, sender.platformUserId)),
+  });
+  if (existing) {
+    if (sender.threadId && sender.threadId !== existing.threadId) {
+      await db.update(t).set({ threadId: sender.threadId }).where(eq(t.id, existing.id));
+    }
+    return { code: existing.code, expiresAt: existing.expiresAt.getTime() };
+  }
+
+  const [pending] = await db.select({ n: count() }).from(t);
+  if ((pending?.n ?? 0) >= MAX_PENDING) return { limited: true };
+
+  // Unique among pending requests, so entering a code links exactly one account.
+  let code = randomCode();
+  for (let i = 0; i < 5 && (await db.query.pairingRequests.findFirst({ where: eq(t.code, code) })); i++) code = randomCode();
+
+  const expiresAt = now + PAIRING_TTL_MS;
+  await db.insert(t).values({
+    id: crypto.randomUUID(),
+    platform: sender.platform,
+    platformUserId: sender.platformUserId,
+    display: sender.display?.slice(0, 120) ?? null,
+    threadId: sender.threadId ?? null,
+    code,
+    createdAt: new Date(now),
+    expiresAt: new Date(expiresAt),
+  });
+  return { code, expiresAt };
+}
+
+export type ApproveResult =
+  | { ok: true; identity: LinkedIdentity }
+  | { ok: false; reason: "invalid" | "linked_elsewhere" };
+
+/** Link the account that was given `code` to `userId`. */
+export async function approvePairing(env: Env, userId: string, code: string, now = Date.now()): Promise<ApproveResult> {
+  const db = createDb(env.DB);
+  const t = schema.pairingRequests;
+  const request = await db.query.pairingRequests.findFirst({
+    where: and(eq(t.code, normalizeCode(code)), gt(t.expiresAt, new Date(now))),
+  });
+  if (!request) return { ok: false, reason: "invalid" };
+
+  const already = await findIdentity(env, request.platform, request.platformUserId);
+  if (already && already.userId !== userId) return { ok: false, reason: "linked_elsewhere" };
+
+  const values = {
+    userId,
+    display: request.display,
+    threadId: request.threadId,
+    lastInboundAt: request.createdAt,
+    verifiedAt: new Date(now),
+  };
+  const [row] = await db
+    .insert(schema.channelIdentities)
+    .values({ id: crypto.randomUUID(), platform: request.platform, platformUserId: request.platformUserId, ...values })
+    .onConflictDoUpdate({
+      target: [schema.channelIdentities.platform, schema.channelIdentities.platformUserId],
+      set: values,
+    })
+    .returning();
+  await db.delete(t).where(eq(t.id, request.id));
+  return { ok: true, identity: toLinked(row!) };
+}
+
+export async function listIdentities(env: Env, userId: string): Promise<LinkedIdentity[]> {
+  const rows = await createDb(env.DB).query.channelIdentities.findMany({
+    where: eq(schema.channelIdentities.userId, userId),
+    orderBy: (t, { asc }) => [asc(t.platform), asc(t.verifiedAt)],
+  });
+  return rows.map(toLinked);
+}
+
+export async function unlinkIdentity(env: Env, userId: string, id: string): Promise<boolean> {
+  const rows = await createDb(env.DB)
+    .delete(schema.channelIdentities)
+    .where(and(eq(schema.channelIdentities.id, id), eq(schema.channelIdentities.userId, userId)))
+    .returning({ id: schema.channelIdentities.id });
+  return rows.length > 0;
+}
+
+/** Who is waiting to be linked. Codes are left out: the owner must read them from the chat. */
+export async function listPending(env: Env, now = Date.now()) {
+  const t = schema.pairingRequests;
+  const rows = await createDb(env.DB).query.pairingRequests.findMany({
+    where: gt(t.expiresAt, new Date(now)),
+    orderBy: (r, { desc }) => [desc(r.createdAt)],
+  });
+  return rows.map((r) => ({
+    platform: r.platform,
+    display: r.display,
+    createdAt: r.createdAt.getTime(),
+    expiresAt: r.expiresAt.getTime(),
+  }));
+}
+
+/** Link an account directly, without a code (the owner adding one of their own email addresses). */
+export async function linkDirect(env: Env, userId: string, sender: Sender): Promise<ApproveResult> {
+  const already = await findIdentity(env, sender.platform, sender.platformUserId);
+  if (already) {
+    return already.userId === userId ? { ok: true, identity: already } : { ok: false, reason: "linked_elsewhere" };
+  }
+  const [row] = await createDb(env.DB)
+    .insert(schema.channelIdentities)
+    .values({
+      id: crypto.randomUUID(),
+      userId,
+      platform: sender.platform,
+      platformUserId: sender.platformUserId,
+      display: sender.display ?? null,
+      threadId: sender.threadId ?? null,
+    })
+    .returning();
+  return { ok: true, identity: toLinked(row!) };
+}
+
+/** The address the user signed up with: always allowed to email their assistant. */
+export async function accountEmail(env: Env, userId: string): Promise<string | null> {
+  const row = await createDb(env.DB).query.user.findFirst({ where: eq(schema.user.id, userId) });
+  return row?.email.toLowerCase() ?? null;
+}
+
+export const normalizeEmail = (address: string) => address.trim().toLowerCase();
+export const looksLikeEmail = (address: string) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address);

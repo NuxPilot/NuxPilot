@@ -1,0 +1,27 @@
+{
+  "name": "@nuxpilot/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/index.ts"
+  },
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "typecheck": "tsc --noEmit",
+    "auth:schema": "auth generate --config scripts/auth-schema.config.ts --output src/schema/auth.ts --yes"
+  },
+  "dependencies": {
+    "@nuxpilot/shared": "workspace:*",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@better-auth/api-key": "1.7.31",
+    "@better-auth/passkey": "1.7.31",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "auth": "1.7.31",
+    "better-auth": "1.7.31",
+    "drizzle-kit": "0.31.11",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,88 @@
+# Run NuxPilot in Docker (beta)
+
+You can run NuxPilot on your own computer, a home server or a VPS instead of on Cloudflare. It's the same app, running on the open-source version of Cloudflare's runtime. You need no Cloudflare account.
+
+**We recommend [Cloudflare](01-install.md) for most people.** It's always on, needs no upkeep, and every feature works. Choose Docker if you want everything on your own hardware.
+
+## What's different
+
+| | Cloudflare | Docker |
+|---|---|---|
+| Chats, memory, tasks, skills, files, research | Yes | Yes |
+| AI model | Free Cloudflare models, or your own key | **Your own key only** (DeepSeek, Anthropic, OpenAI or Google) |
+| Web search | Yes | Basic search, or a free Firecrawl account |
+| Reading web pages with the web_fetch tool | Yes | No |
+| Browser tool, PDF export | Yes | No (export Word or HTML instead) |
+| Voice notes, voice replies, making images | Yes | No |
+| Finding things by meaning | Yes | No, by words only |
+| Reading Word and Excel files, and scanned PDFs | Yes | No (PDFs with text work) |
+| Email | Yes | No |
+| Messaging apps | Yes | Need a public https address (below) |
+
+It's a beta: Cloudflare calls parts of the runtime it uses experimental. Back up your data.
+
+## What you need
+
+- **Docker** with Compose, and **git**
+- 2 GB of free memory
+- An API key from DeepSeek, Anthropic, OpenAI or Google
+
+## Install
+
+```sh
+git clone https://github.com/NuxPilot/NuxPilot.git
+cd NuxPilot
+docker compose up -d --build
+docker compose logs nuxpilot
+```
+
+The log shows a **setup token**. Open http://localhost:8080/setup, fill in the token and create your owner account. Then open **Settings → Model**, pick your provider on the **Chat** tab, choose **My own key** and paste it. Until you do, Pilot can't answer. That one key is enough: with the other tabs empty, the chat model does those jobs too.
+
+## Open it from other devices
+
+Only the computer it runs on can open it at first. Browsers allow sign-in only over **https** or on `localhost`, so an address like `http://192.168.1.20:8080` doesn't work. Put something with https in front:
+
+- **Cloudflare Tunnel**, **Tailscale Serve/Funnel**, or
+- a reverse proxy with a certificate, such as **Caddy**, on a VPS.
+
+Point it at `http://localhost:8080`. Then put your address in a file called `.env` beside `compose.yaml`, and run `docker compose up -d` again:
+
+```sh
+NUXPILOT_URL=https://pilot.example.com
+```
+
+Telegram, Slack, WhatsApp and Messenger send messages to that address, so it has to be reachable from the internet for them.
+
+## Update
+
+Make a backup first, then:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+The database updates itself when it starts.
+
+## Back up
+
+Everything is in the Docker volume `nuxpilot-data`, including `secrets.json`, the key that unlocks your stored API keys. Stop NuxPilot while you copy it:
+
+```sh
+docker compose stop
+docker compose cp nuxpilot:/data ./nuxpilot-backup
+docker compose start
+```
+
+Keep the copy private. **Settings → Backup → Download export** also works, and is how you move between Docker and Cloudflare. It leaves out keys and sign-ins.
+
+`docker compose down -v` **deletes all your data**. Without `-v` it's kept.
+
+## Safety
+
+Pilot can write and run its own code. On Cloudflare that runs behind several layers of protection. Here, the container is the main one, so:
+
+- Don't add more folders of your computer to it, and never give it the Docker socket.
+- Keep the limits in `compose.yaml` (`cap_drop`, `no-new-privileges`, memory).
+- The container can reach your home network, like any other program. On a network with sensitive devices, run it on a separate machine or VPS.
+- Keep it up to date.

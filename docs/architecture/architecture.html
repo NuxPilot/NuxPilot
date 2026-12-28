@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NuxPilot Cloudflare Agent Architecture — Revision 2</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#d9dee4; --accent:#c2410c; --soft:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--ink); font-size: 10.2pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 22pt; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 14pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); break-after: avoid; }
+  h3 { font-size: 11pt; margin: 14px 0 6px; break-after: avoid; }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 0 0 8px; padding-left: 20px; }
+  li { margin: 2px 0; }
+  .sub { color: var(--muted); margin-bottom: 14px; }
+  .note { background: var(--soft); border-left: 3px solid var(--accent); padding: 8px 10px; margin: 10px 0; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9.2pt; break-inside: auto; }
+  th, td { border: 1px solid var(--line); padding: 5px 7px; vertical-align: top; text-align: left; }
+  th { background: var(--soft); font-weight: 600; }
+  tr { break-inside: avoid; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.8pt; background: var(--soft); padding: 0 3px; border-radius: 3px; }
+  pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.3pt; line-height: 1.35; background: var(--soft); border: 1px solid var(--line); padding: 8px 10px; white-space: pre-wrap; break-inside: avoid; margin: 6px 0 12px; }
+  .tag { display: inline-block; font-size: 8pt; font-weight: 600; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line); }
+  .changed { color: var(--accent); border-color: var(--accent); }
+  .kept { color: #166534; border-color: #166534; }
+  .small { font-size: 8.8pt; color: var(--muted); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+</style>
+</head>
+<body>
+
+<h1>NuxPilot Cloudflare Agent Architecture</h1>
+<div class="sub">Revision 2.1 · 23 December 2026 · Phase 0 findings in <code>docs/PHASE0.md</code> · Supersedes the Gemini-generated Revision 1 (archived in <code>docs/archive/</code>). Detailed build plan: <code>docs/PLAN.md</code>.</div>
+
+<div class="note"><strong>What this document is.</strong> A self-hostable, Cloudflare-only personal AI agent in the spirit of OpenClaw, Hermes Agent and Agent Zero: one deploy into your own Cloudflare account, your choice of Workers AI or bring-your-own-key models, reachable from the web and your messaging apps, and able to improve itself through auditable, human-approved learning. Revision 1 was checked claim-by-claim against current Cloudflare, Nuxt and Nitro documentation; this revision records the decisions made and the corrections found.</div>
+
+<h2>1. Change log from Revision 1</h2>
+<table>
+<tr><th style="width:24%">Area</th><th style="width:38%">Revision 1 said</th><th>Revision 2 decision &amp; reason</th></tr>
+<tr><td>Hosting tier</td><td>Free tier supported with graceful fallback; $5 unlocks Skill Forge</td><td><span class="tag changed">changed</span> <b>Workers Paid ($5/mo) required.</b> Dynamic Workers and self-hosted Kitesurf are Paid-only, and the Free plan's 10 ms CPU limit breaks agent loops.</td></tr>
+<tr><td>Agent core</td><td>Hand-built <code>AIChatAgent</code> per mission</td><td><span class="tag changed">changed</span> <b>Cloudflare Think (<code>@cloudflare/think</code>)</b>: memory blocks, compaction, FTS5 search, Agent Skills, sub-agents, scheduled tasks, MCP, durable recovery, messenger channels, ThinkWorkflow. BYOK confirmed: <code>getModel()</code> returns any AI SDK v7 model.</td></tr>
+<tr><td>Agent topology</td><td>One top-level Durable Object per mission</td><td><span class="tag changed">changed</span> One long-lived <b>Pilot</b> agent per user (global memory, rules, channels, schedules); missions and group chats are <b>sub-agents</b>.</td></tr>
+<tr><td>Scope</td><td>Narrow research &amp; monitoring agent</td><td><span class="tag changed">changed</span> <b>General personal assistant with channels from day one:</b> Web, Telegram, Email, WhatsApp, Facebook Messenger, X.</td></tr>
+<tr><td>Auth</td><td>nuxt-auth-utils for v1</td><td><span class="tag changed">changed</span> <b>better-auth</b> (D1 + Drizzle) in <b>single-owner mode</b>, multi-user ready: passkeys, API keys, a user table for channel identities, OAuth provider for a future MCP server.</td></tr>
+<tr><td>Frontend</td><td>Nuxt 4 + <code>compatibilityVersion: 5</code></td><td><span class="tag kept">kept + extended</span> Nuxt 4.7+ with the v5 flag <b>and Nitro v3 installed now</b> (<code>nitro</code> instead of <code>nitropack</code>), explicit server imports. Nuxt 5 alpha shipped 15 Dec 2026; Nitro v3 is still RC.</td></tr>
+<tr><td>Two-Worker split</td><td>Web + engine to dodge Nitro v2 limits</td><td><span class="tag kept">kept</span> for independence and security: engine is <b>never public</b>; all ingress goes through the web Worker or Email Routing.</td></tr>
+<tr><td>Memory</td><td>Agent Memory + AI Search + R2 "tombstones"</td><td><span class="tag changed">changed</span> One system: Think memory blocks + FTS5 + Vectorize/AI Search. Agent Memory (private beta) becomes an optional adapter.</td></tr>
+<tr><td>Skills</td><td>Ad-hoc JS in R2</td><td><span class="tag changed">changed</span> <b>Agent Skills format</b> (SKILL.md + scripts + fixtures), interoperable with Hermes/Claude skills; every patch is <b>tested before it is proposed</b>.</td></tr>
+<tr><td>Secrets in skills</td><td>Decrypted values passed in Dynamic Worker props</td><td><span class="tag changed">changed</span> Only <b>secret names</b> cross into the gateway; values decrypted per request; key versioning for rotation.</td></tr>
+<tr><td>Reflection model</td><td>Cheap Workers AI model writes patches</td><td><span class="tag changed">changed</span> Cheap model triages, a capable "coding" model drafts; no silent fallback to small models for code.</td></tr>
+<tr><td>Cost control</td><td>Model tiering</td><td><span class="tag changed">changed</span> Tiering <b>plus hard budgets</b> (per turn/day/month) enforced before each turn, and a usage ledger.</td></tr>
+</table>
+
+<h2>2. Why this still makes sense</h2>
+<ul>
+<li><b>No VPS tax.</b> OpenClaw, Hermes and Agent Zero still push people towards a VPS or always-on box. Cloudflare's Moltworker proves the platform can host such agents but wraps an existing bot in containers; Cloudflare OS targets company workspaces; camelRun is a runtime, not an assistant (listed as AGPL-3.0 runtime with MIT SDKs). The opinionated, Workers-native, self-improving personal assistant lane is open.</li>
+<li><b>You own the brain.</b> Memory, skills, rules and history live in your D1/DO/R2 and are exportable. Switching model vendors loses nothing.</li>
+<li><b>Model arbitrage.</b> Background chores on Workers AI (10k free Neurons/day), frontier BYOK only where it matters, all behind budgets.</li>
+</ul>
+
+<h2>3. Cloudflare building blocks (verified December 2026)</h2>
+<table>
+<tr><th style="width:22%">Primitive</th><th style="width:16%">Status</th><th>Role in NuxPilot</th></tr>
+<tr><td>Agents SDK + <b>Think</b></td><td>Think experimental</td><td>Agent harness: sessions, memory, skills, sub-agents, schedules, MCP, messengers. Pinned exact versions, wrapped behind our own modules.</td></tr>
+<tr><td><code>createAI</code> (<code>agents/models/ai-sdk</code>)</td><td>New (Oct 2026), replaces workers-ai-provider / ai-gateway-provider</td><td>Single model factory: Workers AI, AI Gateway catalog, stored BYOK (<code>byokAlias</code>), direct BYOK (<code>vendorKey: "request"</code>).</td></tr>
+<tr><td>SQLite Durable Objects</td><td>GA</td><td>Per-agent state; 2 MB max row.</td></tr>
+<tr><td>D1</td><td>GA</td><td>Control plane, auth, registries, ledger.</td></tr>
+<tr><td>Workflows (+ <code>schedules</code>)</td><td>GA; cron on binding since Jun 2026</td><td>Deep research, nightly reflection, export. 1 MiB per step output.</td></tr>
+<tr><td>Dynamic Workers (<code>worker_loaders</code>)</td><td>Open beta, <b>Paid only</b></td><td>Skill Forge sandbox. Billed per unique worker per day; <code>get(id)</code> reuses, <code>load()</code> counts every call.</td></tr>
+<tr><td>Browser Run (Chromium / Kitesurf)</td><td>Kitesurf beta, free in beta</td><td>JS-heavy fetches, Live View for human-in-the-loop logins.</td></tr>
+<tr><td>Vectorize / AI Search</td><td>GA / namespaces binding</td><td>Long-term semantic recall and document search (AI Search has no local mode).</td></tr>
+<tr><td>Email Routing + Email Sending</td><td>GA</td><td>Email channel (needs a domain on Cloudflare).</td></tr>
+<tr><td>AI Gateway</td><td>GA</td><td>Spend logs, caching, rate limits, BYOK storage.</td></tr>
+<tr><td>Agent Memory</td><td>Private beta (Apr 2026)</td><td>Optional adapter later.</td></tr>
+<tr><td>Artifacts (Git storage)</td><td>Beta</td><td>Optional skill history with <code>git clone</code> (v2).</td></tr>
+</table>
+
+<h2>4. Architecture</h2>
+<pre>
+                 Internet
+                    |
+        +-----------v------------+   only public Worker
+        |  apps/web  (Nuxt)      |   UI, better-auth, REST for UI
+        |  nuxpilot-web          |   /agents/*     -> ENGINE.fetch  (after session check)
+        |                        |   /messengers/* -> ENGINE.fetch  (provider-signed)
+        +-----------+------------+
+                    |  Service binding (fetch + RPC EngineApi)
+        +-----------v------------+   workers_dev: false, no routes
+        | workers/engine         |
+        |  Hub (Think root)    |-- sub-agents: Mission, ThreadAgent
+        |  EngineApi (RPC)       |
+        |  ThinkWorkflows        |   research, reflection (cron), export
+        |  SkillHttpGateway      |   egress capability for skills
+        |  SkillStorage          |   scoped R2 capability
+        |  email() handler       |<-- Cloudflare Email Routing
+        +--+------+------+-------+
+           |      |      |
+          D1     R2   DO SQLite        Vectorize / AI Search
+                 LOADER (Dynamic Workers)   AI + AI Gateway   Browser Run   send_email
+</pre>
+<p><b>Topology.</b> <code>Hub</code> is a Think root agent, one instance per user. Owner direct messages on any platform resolve to that same instance, so the assistant is continuous across web, Telegram, WhatsApp and the rest. Group chats go to isolated <code>ThreadAgent</code> sub-agents with restricted tools. Long-running objectives are <code>Mission</code> sub-agents that report back with <code>deliverNotice()</code>.</p>
+
+<h3>Data split</h3>
+<table>
+<tr><th style="width:18%">Store</th><th>Holds</th></tr>
+<tr><td>D1 (Drizzle)</td><td>better-auth tables; settings; model profiles; encrypted credentials (with key version); channel identities and pairing; skills, skill versions (current pointer), fixtures; learning proposals; learned rules with provenance; MCP servers; usage ledger and budgets; audit log; documents.</td></tr>
+<tr><td>DO SQLite</td><td>Think sessions, memory blocks, FTS5 index; our <code>tool_runs</code> (all tools) and <code>feedback</code>.</td></tr>
+<tr><td>R2</td><td>Uploads, page archives, skill bundles, reflection logs, exports.</td></tr>
+<tr><td>Vectorize / AI Search</td><td>Semantic memory and documents.</td></tr>
+</table>
+
+<h2>5. Models, BYOK and budgets</h2>
+<p>Model choices are <b>data</b>: model profiles per role (chat, background, reflection, coding, vision) editable in Settings. Budgets are checked in <code>beforeTurn</code> and usage is recorded in <code>onStepEnd</code>.</p>
+<pre>// workers/engine/src/agents/hub.ts  (illustrative)
+import { Think } from '@cloudflare/think';
+import { createAI } from 'agents/models/ai-sdk';
+import { createAnthropic } from '@ai-sdk/anthropic';
+
+export class Hub extends Think&lt;Env&gt; {
+  getModel() {
+    const p = this.activeProfile('chat');             // from D1 via getConfig() cache
+    const ai = createAI({ binding: this.env.AI });
+    switch (p.provider) {
+      case 'workers_ai':      return ai(p.model);                          // '@cf/...'
+      case 'gateway_catalog': return ai(p.model);                          // 'provider/model'
+      case 'gateway_byok':    return ai(p.model, { byokAlias: p.byokAlias });
+      case 'direct_byok': {
+        const anthropic = createAnthropic({ apiKey: this.decrypt(p.credentialId) });
+        return ai(anthropic(p.model), { vendorKey: 'request' });
+      }
+    }
+  }
+}</pre>
+<p class="small">Tier and key alias are resolved server-side from configuration; the client can no longer pick a costlier model through the request body.</p>
+
+<h2>6. Channels</h2>
+<table>
+<tr><th style="width:16%">Channel</th><th style="width:40%">How</th><th>Caveats</th></tr>
+<tr><td>Web</td><td>Think web channel over WebSocket, proxied by Nuxt with <code>ENGINE.fetch()</code></td><td>Vue client is ours (Think documents React only).</td></tr>
+<tr><td>Telegram</td><td><code>telegramMessenger()</code></td><td>Webhook secret token required.</td></tr>
+<tr><td>WhatsApp</td><td><code>chatSdkMessenger</code> + <code>@chat-adapter/whatsapp</code> (Cloud API)</td><td>Meta app; 24-hour service window, templates for proactive messages.</td></tr>
+<tr><td>Facebook Messenger</td><td><code>chatSdkMessenger</code> + <code>@chat-adapter/messenger</code></td><td>Facebook Page + Meta app; 24-hour messaging window.</td></tr>
+<tr><td>X</td><td><code>chatSdkMessenger</code> + <code>@chat-adapter/x</code></td><td>Pay-per-use API credits; opt-in with cost warning.</td></tr>
+<tr><td>Email</td><td>First-party <code>agents/email</code>: <code>routeAgentEmail</code> &rarr; <code>Hub.onEmail()</code> &rarr; <code>runTurn</code>; reply with <code>sendEmail()</code></td><td>Domain on Cloudflare; sender verified (SPF/DKIM + linked identity).</td></tr>
+</table>
+<div class="note"><b>Pairing is mandatory.</b> Think has no owner allow-list, so without it anyone who finds the bot reaches your agent. Unknown senders get a one-time code and no agent turn; the owner approves in Settings. Per-channel policies restrict tools (for example, no skill authoring or secret tools from X), and external actions need approval when the turn contains untrusted content.</div>
+
+<h2>7. Skill Forge security model</h2>
+<ol>
+<li><b>Zero network by default</b> (<code>globalOutbound: null</code>).</li>
+<li><b>All egress through <code>SkillHttpGateway</code></b>: HTTPS only, exact host allow-list, manual redirects re-validated, size and time caps, auth headers from the skill stripped, every call audited.</li>
+<li><b>Secrets by name.</b> The gateway receives secret names and decrypts per request only when the host is in both the skill's and the secret's allow-list. Values never sit in cached worker props.</li>
+<li><b>Capability-only environment</b>: the skill sees <code>env.STORAGE</code> (prefix-scoped R2) and nothing else.</li>
+<li><b>Cache key = slug + code hash + policy hash</b> via <code>LOADER.get()</code>; drafts and tests use <code>LOADER.load()</code>.</li>
+<li><b>No silent permission creep</b>: a new host or secret is a separate permission-request proposal.</li>
+</ol>
+<pre>// gateway props carry names, not values (illustrative)
+export class SkillHttpGateway extends WorkerEntrypoint&lt;Env, { skillId: string; allowedHosts: string[]; secretNames: string[] }&gt; {
+  async fetch(req: Request) {
+    const url = new URL(req.url);
+    if (url.protocol !== 'https:' || !this.ctx.props.allowedHosts.includes(url.hostname))
+      return new Response('Blocked by Skill Forge policy', { status: 403 });
+    const headers = stripAuth(req.headers);
+    const secret = await findSecretForHost(this.env, this.ctx.props.secretNames, url.hostname);
+    if (secret) headers.set(secret.headerName, secret.prefix + secret.value);
+    await audit(this.env, this.ctx.props.skillId, req.method, url.hostname);
+    return fetch(url, { method: req.method, headers, body: req.body, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+  }
+}</pre>
+
+<h2>8. Self-improvement loop ("What Pilot Learned")</h2>
+<ul>
+<li><b>Signals:</b> every tool run (built-in, MCP and skills), thumbs up/down, and detected user corrections.</li>
+<li><b>Nightly <code>ReflectionWorkflow</code></b> (<code>schedules: ["0 3 * * *"]</code>): collect unreflected runs <i>by id</i>, triage with a cheap model, draft with the coding model, <b>run skill patches against fixtures</b> (failing cases must pass, passing cases must not regress), insert proposals idempotently, then mark exactly those run ids reflected.</li>
+<li><b>Proposal types:</b> skill patch, learned rule (global or mission scope, with provenance), memory prune (real deletion), permission request.</li>
+<li><b>Approval</b> is one atomic D1 batch with a version check. Approved rules enter context as a delimited, capped "Learned rules" block.</li>
+<li><b>Why tests matter:</b> without them the owner is asked to review model-written code every morning; with them each card shows evidence.</li>
+</ul>
+
+<h2>9. Nuxt 4 &rarr; 5 strategy</h2>
+<ul>
+<li>Nuxt 4.7+, <code>future: { compatibilityVersion: 5 }</code>, <code>nitro</code> v3 installed, preset <code>cloudflare_module</code>; fallback to <code>nitropack</code> v2 if a blocker appears.</li>
+<li>Explicit imports in <code>server/</code> (Nuxt 5 turns server auto-imports off); thin handlers; web-standard Request/Response; bindings via <code>import { env } from 'cloudflare:workers'</code>.</li>
+<li>Node 24 LTS. When Nuxt 5 is stable: bump, drop the flag, re-run end-to-end tests.</li>
+</ul>
+
+<h2>10. Must-have features for v1</h2>
+<div class="cols">
+<ul>
+<li>Six channels with pairing and per-channel policy</li>
+<li>Natural-language schedules delivered to any channel</li>
+<li>MCP client (add remote MCP servers from the UI)</li>
+<li>Web search with pluggable providers; fetch-to-markdown; Browser Run</li>
+<li>File upload and document indexing</li>
+</ul>
+<ul>
+<li>Approval prompts for risky actions</li>
+<li>Hard budgets and a usage dashboard</li>
+<li>Trace and audit viewer</li>
+<li>Export / import of the whole brain</li>
+<li>Deploy-to-Cloudflare button and an update path</li>
+</ul>
+</div>
+<p class="small">Later: Pilot as an MCP server, multi-user, Slack/Discord/Instagram, voice, Python heavy mode (Sandbox SDK), Agent Memory adapter, Artifacts-backed skills, PWA push.</p>
+
+<h2>11. Roadmap</h2>
+<table>
+<tr><th style="width:22%">Phase</th><th>Outcome</th></tr>
+<tr><td>0 · Spikes (~1 wk)</td><td>Go/fallback on: Nitro v3 deploy, WebSocket proxy, Vue chat client, BYOK model routes, Telegram via forwarded webhook, Dynamic Worker gateway, email round-trip.</td></tr>
+<tr><td>1 · Foundation</td><td>Monorepo, CI, D1 schema, better-auth owner mode, settings and setup wizard, one-command deploy.</td></tr>
+<tr><td>2 · Core assistant</td><td>Web chat, memory UI, built-in tools, MCP, approvals, budgets, traces.</td></tr>
+<tr><td>3 · Channels</td><td>Pairing, then Telegram, Email, WhatsApp, Messenger, X.</td></tr>
+<tr><td>4 · Schedules &amp; missions</td><td>NL schedules, Mission sub-agents, research workflow, briefings.</td></tr>
+<tr><td>5 · Skill Forge</td><td>Agent Skills, sandbox runner, fixtures, authoring and approval UI.</td></tr>
+<tr><td>6 · Reflection</td><td>Signals, nightly workflow, tested proposals, "What Pilot Learned".</td></tr>
+<tr><td>7 · Release</td><td>Export/import, updates, security review, docs, Nuxt 5 cutover.</td></tr>
+</table>
+
+<h2>12. Errata — defects found in Revision 1</h2>
+<table>
+<tr><th style="width:36%">Defect</th><th>Fix</th></tr>
+<tr><td>Free tier presented as viable with Dynamic Workers + Kitesurf "default engine"</td><td>Both need Paid; Paid now required.</td></tr>
+<tr><td><code>executeSkill(..., {}, args)</code> — secrets never injected; <code>policyHash</code> not in schema; allowed hosts never parsed</td><td>Gateway receives names; policy hash stored on <code>skill_versions</code>.</td></tr>
+<tr><td>All approved versions of a skill loaded as tools</td><td><code>skills.current_version_id</code> pointer.</td></tr>
+<tr><td><code>z.record</code> tool schemas ignored stored JSON Schema</td><td><code>jsonSchema(input_schema_json)</code>.</td></tr>
+<tr><td>Reflection marked every unreflected run, including unread ones</td><td>Mark by collected ids.</td></tr>
+<tr><td><code>reviewProposal</code> non-atomic with version race</td><td>D1 batch + optimistic check.</td></tr>
+<tr><td>Client body chose model tier and BYOK alias</td><td>Server-side resolution only.</td></tr>
+<tr><td>Memory prune wrote an R2 tombstone nothing read</td><td>Real deletion in the single memory system.</td></tr>
+<tr><td>Deep-research workflow result never returned to chat</td><td>ThinkWorkflow callback into the agent.</td></tr>
+<tr><td>Only skill runs logged; "user corrections" never captured</td><td><code>tool_runs</code> for all tools + <code>feedback</code>.</td></tr>
+<tr><td>Learned rules injected into the system prompt without provenance</td><td>Provenance + delimited block + untrusted-content tagging.</td></tr>
+<tr><td>WebSocket upgrade forwarded over RPC</td><td>Service binding <code>fetch()</code>.</td></tr>
+<tr><td><code>pnpm deploy</code> (a pnpm built-in)</td><td><code>pnpm run deploy</code>.</td></tr>
+<tr><td>Nitro v2/v3 env shim</td><td>Removed; <code>cloudflare:workers</code> env.</td></tr>
+<tr><td>Hard-coded model IDs and silent fallback to a small model for coding</td><td>Model profiles as data; visible failure for coding/reflection roles.</td></tr>
+</table>
+
+<h2>13. Sources (checked 23 Dec 2026)</h2>
+<ul class="small">
+<li>Nuxt 5.0.0-alpha.0 release notes; Nuxt changelog and upgrade guide (nuxt.com); Nitro blog — v3 RC (nitro.build)</li>
+<li>Cloudflare docs: Think harness, configuration, messengers, channels; Agents models (createAI) and changelog 2026-10-21; sub-agents; run workflows</li>
+<li>Cloudflare docs: Dynamic Workers pricing; Workflows cron schedules (2026-06-02); nodejs_compat default (2026-08-04); AI Search namespaces binding</li>
+<li>Cloudflare blog: Kitesurf; Agent Memory; Project Think; Moltworker; Cloudflare OS; Artifacts</li>
+<li>Vercel Chat SDK adapters (Telegram, WhatsApp, Messenger, X); X API pay-per-use pricing (docs.x.com)</li>
+<li>Better Auth Cloudflare guide; Hermes Agent documentation</li>
+</ul>
+
+</body>
+</html>

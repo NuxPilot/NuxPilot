@@ -1,0 +1,19 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# Credentials envelope (AES-256-GCM). Generate: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# Production: wrangler secret put CREDENTIALS_KEY_V1. Rotate by adding V2 and setting CURRENT=2.
+CREDENTIALS_KEY_CURRENT=1
+CREDENTIALS_KEY_V1=
+
+# Default model until the owner saves one in Settings: workers_ai | gateway_catalog | gateway_byok | direct_byok
+MODEL_PROVIDER=workers_ai
+MODEL_ID=@cf/deepseek-ai/deepseek-v4.1-flash-1017
+BYOK_ALIAS=
+ANTHROPIC_API_KEY=
+# Telegram: optional. Normally you connect the bot in Settings → Channels instead.
+# Set both TOKEN and WEBHOOK_SECRET here to pin it (Settings then can't change it).
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_BOT_USERNAME=
+TELEGRAM_WEBHOOK_SECRET=
+# Dummy secret injected only for httpbin.org by the sandbox self-test (/api/diag/skill)
+SPIKE_SECRET=demo-secret-value
+

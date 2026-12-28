@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nuxpilot-engine",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Smaller bundle, faster startup (it was near Cloudflare's startup limit unminified); source
+  // maps keep stack traces in Workers Logs readable.
+  "minify": true,
+  "upload_source_maps": true,
+  // pdf.js (1.4 MB) goes up as its own module, not in the bundle: it loads only when the engine
+  // reads a PDF, so it adds nothing to startup. The build command copies it into src/vendor/.
+  "build": { "command": "node scripts/vendor-pdfjs.mjs" },
+  "find_additional_modules": true,
+  "rules": [{ "type": "ESModule", "globs": ["vendor/*.mjs"], "fallthrough": false }],
+  // Engine is never public: all ingress goes through nuxpilot-web (service binding) or Email Routing.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Variables added in the Cloudflare dashboard survive a deploy.
+  "keep_vars": true,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  // Agent traces (model calls, tool calls, tokens) in dashboard → Agents. Needs agent tracing
+  // enabled once in the account's Observability settings.
+  "otlp": { "binding": "OTLP" },
+  "ai": { "binding": "AI" },
+  // Only names the local dev database. `pnpm nuxpilot setup` finds or makes yours and keeps its id
+  // in .nuxpilot/settings.json; deploys put it in.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nuxpilot-db",
+      "database_id": "ddad7e42-b5c8-4532-9c61-eaf9d6c0ae3b",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  // Bulky files: uploads, images, PDFs and Office documents in the workspace (each one leaves a
+  // small pointer file in its place), and images attached in chats. Keys: u/<userId>/...
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "nuxpilot-files" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "Hub", "class_name": "Hub" },
+      // Discord: checks the owner's DM with the bot on a timer, or holds the Gateway connection
+      // when "Instant DMs" is on. Its own object, so the hub can sleep. Idle unless Discord is set up.
+      { "name": "DISCORD_LINK", "class_name": "DiscordLink" }
+    ]
+  },
+  "migrations": [{ "tag": "v2", "new_sqlite_classes": ["Hub", "DiscordLink"] }],
+  // Skill Forge sandbox (Workers Paid only)
+  "worker_loaders": [{ "binding": "LOADER" }],
+  // Browser Run: one persistent Chromium on the hub, one tab per chat.
+  "browser": { "binding": "BROWSER" },
+  // Mail Pilot starts (proactive delivery). Unrestricted here; the hub only ever sends to the
+  // owner's own verified addresses, from the address their mail to Pilot arrived at. Local dev
+  // simulates sends. The sending domain must be onboarded to Email Sending.
+  "send_email": [{ "name": "EMAIL" }],
+  // Deep research: plan → investigate → report, each model step a durable step.prompt() turn.
+  "workflows": [
+    { "name": "nuxpilot-research", "binding": "RESEARCH_WORKFLOW", "class_name": "ResearchWorkflow" },
+    { "name": "nuxpilot-reflection", "binding": "REFLECTION_WORKFLOW", "class_name": "ReflectionWorkflow" }
+  ]
+}

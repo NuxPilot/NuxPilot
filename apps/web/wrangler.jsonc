@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nuxpilot-web",
+  "compatibility_date": "2026-12-01",
+  // Variables added in the Cloudflare dashboard survive a deploy.
+  "keep_vars": true,
+  "observability": { "enabled": true },
+  // Only names the local dev database. `pnpm nuxpilot setup` finds or makes yours and keeps its id
+  // in .nuxpilot/settings.json; deploys put it in.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nuxpilot-db",
+      "database_id": "ddad7e42-b5c8-4532-9c61-eaf9d6c0ae3b",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  // Rate limits per client IP (Workers Rate Limiting; counts are per Cloudflare location).
+  // Sign-in and setup are tight; webhooks and the app's own API are generous ceilings.
+  "ratelimits": [
+    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "WEBHOOK_LIMITER", "namespace_id": "1002", "simple": { "limit": 300, "period": 60 } },
+    { "name": "API_LIMITER", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } }
+  ],
+  "services": [
+    // Typed RPC (EngineApi) for UI data
+    { "binding": "ENGINE", "service": "nuxpilot-engine", "entrypoint": "EngineApi" },
+    // Raw fetch (default entrypoint) for WebSocket chat and messenger webhooks
+    { "binding": "ENGINE_HTTP", "service": "nuxpilot-engine" }
+  ]
+}

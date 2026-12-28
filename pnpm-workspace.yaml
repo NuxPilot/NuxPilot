@@ -1,0 +1,12 @@
+packages:
+  - "apps/*"
+  - "workers/*"
+  - "packages/*"
+  - "selfhost"
+
+# Patched versions of build-time packages that their parents still ask for in an old, vulnerable
+# version (nitropack, pulled in by Nuxt's modules, and drizzle-kit). None of them ship in the Workers.
+overrides:
+  "@mapbox/node-pre-gyp>tar": "^8.2.1"
+  "readdir-glob>minimatch": "^11.0.23"
+  "@esbuild-kit/core-utils>esbuild": "^0.25.0"

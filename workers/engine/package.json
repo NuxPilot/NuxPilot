@@ -1,0 +1,60 @@
+{
+  "name": "@nuxpilot/engine",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --persist-to ../../.wrangler/state",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/integration",
+    "build:types": "tsc -p tsconfig.types.json",
+    "db:migrate:local": "wrangler d1 migrations apply nuxpilot-db --local --persist-to ../../.wrangler/state",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/deepseek": "3.0.105",
+    "@ai-sdk/google": "4.0.148",
+    "@ai-sdk/openai": "4.0.143",
+    "@ai-sdk/provider": "4.0.43",
+    "@chat-adapter/messenger": "4.49.0",
+    "@chat-adapter/shared": "4.49.0",
+    "@chat-adapter/slack": "4.49.0",
+    "@chat-adapter/telegram": "4.49.0",
+    "@chat-adapter/whatsapp": "4.49.0",
+    "@chat-adapter/x": "4.49.0",
+    "@cloudflare/codemode": "0.5.11",
+    "@cloudflare/computer": "0.10.0",
+    "@cloudflare/think": "0.26.1",
+    "@nuxpilot/crypto": "workspace:*",
+    "@nuxpilot/db": "workspace:*",
+    "@nuxpilot/shared": "workspace:*",
+    "agents": "0.38.1",
+    "ai": "7.1.18",
+    "chat": "4.49.0",
+    "drizzle-orm": "0.45.4",
+    "fflate": "0.8.4",
+    "markdown-it": "15.2.1",
+    "mimetext": "3.0.28",
+    "postal-mime": "2.7.6",
+    "unpdf": "3.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@vitest/runner": "4.1.12",
+    "@vitest/snapshot": "4.1.12",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.177.0"
+  },
+  "exports": {
+    "./types": {
+      "types": "./types/index.d.ts"
+    },
+    "./web-types": {
+      "types": "./types/web-types.d.ts"
+    }
+  }
+}

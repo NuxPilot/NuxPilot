@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# 32+ random bytes. Production: wrangler secret put BETTER_AUTH_SECRET
+BETTER_AUTH_SECRET=
+# Public origin, e.g. https://nuxpilot.example.com. Empty = use the request origin.
+BETTER_AUTH_URL=
+# One-time token required to create the owner account on a non-localhost deployment.
+# Empty on localhost = setup is open. Production: wrangler secret put SETUP_TOKEN
+SETUP_TOKEN=

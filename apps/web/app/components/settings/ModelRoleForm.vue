@@ -1,0 +1,381 @@
+<script setup lang="ts">
+import { contextLabel, describeProfile, knownPrice, type Maker, makerInfo, MAKERS, providerLabel, type Route } from "~/utils/model-catalog";
+import type { ModelProfileView as Profile } from "~/utils/model-profile";
+
+interface TestResult { ok: boolean; provider: string; model: string; ms: number; text?: string; error?: string }
+interface AvailableModel { id: string; name: string; context?: number; images?: boolean }
+
+const dialogs = useDialogs();
+
+const props = defineProps<{
+  role: string;
+  /** What this role is for, shown above the form. */
+  description: string;
+  /** True for roles that may stay empty (backups, background, images): no "default" to reset to. */
+  optional?: boolean;
+  /** What happens when this optional role is empty, e.g. "Uses the chat model." */
+  whenEmpty?: string;
+  saved: Profile | null;
+  /** Every saved profile: a key saved for one job can be used for the others. */
+  profiles: Profile[];
+  workersAiItems: { label: string; value: string; description: string }[];
+  /** Fetches the saved profiles again. A prop, not an event, because saving has to wait for it. */
+  reload: () => Promise<void>;
+}>();
+const saved = computed(() => props.saved);
+/** Done once the form shows the new profile, which also clears the last test result. */
+async function reloadProfiles() {
+  await props.reload();
+  await nextTick();
+}
+
+const busy = ref(false);
+const testing = ref(false);
+const test = ref<TestResult | null>(null);
+const result = useTemplateRef<HTMLElement>("result");
+const tested = computed(() => (test.value ? `${providerLabel(test.value.provider, props.saved?.vendor, test.value.model)}, ${test.value.model}` : ""));
+
+const form = reactive({
+  maker: "cloudflare" as Maker,
+  route: "direct_byok" as Route,
+  model: "",
+  byokAlias: "",
+  apiKey: "",
+  maxOutputTokens: undefined as number | undefined,
+  inputUsdPerMtok: undefined as number | undefined,
+  outputUsdPerMtok: undefined as number | undefined,
+});
+/** The owner types the id instead of picking it. */
+const manual = ref(false);
+
+const info = computed(() => makerInfo(form.maker));
+const direct = computed(() => form.maker !== "cloudflare" && form.route === "direct_byok");
+
+const routes = computed(() => [
+  ...(form.maker === "other"
+    ? []
+    : [{ value: "direct_byok", label: `My own ${info.value.label} key`, description: `You pay ${info.value.label}. The key is encrypted and kept in NuxPilot.` }]),
+  { value: "gateway_catalog", label: "Cloudflare credits", description: "No other account needed. Buy credits in the Cloudflare dashboard: AI → AI Gateway → Credits." },
+  { value: "gateway_byok", label: "A key I stored in Cloudflare", description: "For a key you added in the Cloudflare dashboard: AI → AI Gateway → Provider keys." },
+]);
+
+/** The key already saved for this maker, here or on another tab. */
+const savedKey = computed(() => {
+  const withKey = props.profiles.filter((p) => p.keyHint && p.vendor === form.maker);
+  return withKey.find((p) => p.role === props.role) ?? withKey[0] ?? null;
+});
+
+// ---- The models this key can use, from the maker itself --------------------------------------
+const available = ref<AvailableModel[]>([]);
+const loadingModels = ref(false);
+const listError = ref("");
+let request = 0;
+
+async function loadModels() {
+  const mine = ++request;
+  available.value = [];
+  listError.value = "";
+  loadingModels.value = false;
+  if (!direct.value || (!form.apiKey.trim() && !savedKey.value)) return;
+  loadingModels.value = true;
+  try {
+    const { models } = await $fetch<{ models: AvailableModel[] }>("/api/settings/models/available", {
+      method: "POST",
+      body: { role: props.role, vendor: form.maker, apiKey: form.apiKey.trim() || null },
+    });
+    if (mine === request) available.value = models;
+  } catch (e) {
+    if (mine === request) listError.value = errorText(e);
+  } finally {
+    if (mine === request) loadingModels.value = false;
+  }
+}
+
+let typing: ReturnType<typeof setTimeout> | undefined;
+/** Pasting a key loads its models; the pause avoids asking with a half-typed one. */
+function keyChanged() {
+  clearTimeout(typing);
+  typing = setTimeout(loadModels, 700);
+}
+onMounted(loadModels);
+onBeforeUnmount(() => {
+  clearTimeout(typing);
+  request++;
+});
+
+const items = computed(() => {
+  let list: { label: string; value: string; description?: string }[];
+  if (form.maker === "cloudflare") list = props.workersAiItems;
+  else if (!direct.value) list = info.value.gateway.map((m) => ({ label: m.name, value: m.id, description: m.id }));
+  else {
+    list = available.value
+      .filter((m) => props.role !== "vision" || m.images !== false)
+      .map((m) => ({
+        label: m.name,
+        value: m.id,
+        description: [
+          m.name === m.id ? "" : m.id,
+          m.context ? `${contextLabel(m.context)} tokens of context` : "",
+          m.images === true ? "sees pictures" : m.images === false ? "can't see pictures" : "",
+        ].filter(Boolean).join(" · "),
+      }));
+  }
+  // The current model stays visible even when the list doesn't have it.
+  return form.model && !list.some((i) => i.value === form.model) ? [{ label: form.model, value: form.model }, ...list] : list;
+});
+const canPick = computed(() => form.maker !== "other" && (direct.value ? available.value.length > 0 : items.value.length > 0));
+const typeId = computed(() => manual.value || form.maker === "other" || (form.maker === "cloudflare" && !props.workersAiItems.length));
+const blind = computed(() => props.role === "chat" && available.value.find((m) => m.id === form.model)?.images === false);
+
+function fillPrices() {
+  const price = knownPrice(form.maker, form.route, form.model);
+  form.inputUsdPerMtok = price?.input;
+  form.outputUsdPerMtok = price?.output;
+}
+function pickModel(id: string) {
+  form.model = id;
+  fillPrices();
+}
+
+/** Another maker or way to pay: a different set of models, so start that part again. */
+function sourceChanged() {
+  if (form.maker === "other" && form.route === "direct_byok") form.route = "gateway_catalog";
+  const p = saved.value;
+  const s = p && describeProfile(p);
+  const same = p && s && s.maker === form.maker && (s.route === form.route || form.maker === "cloudflare");
+  form.model = same ? p.model : "";
+  form.inputUsdPerMtok = (same && p.inputUsdPerMtok) || undefined;
+  form.outputUsdPerMtok = (same && p.outputUsdPerMtok) || undefined;
+  form.apiKey = "";
+  manual.value = false;
+  clearTimeout(typing);
+  void loadModels();
+}
+function pickMaker(maker: Maker) {
+  form.maker = maker;
+  form.route = "direct_byok";
+  sourceChanged();
+}
+function pickRoute(route: Route) {
+  form.route = route;
+  sourceChanged();
+}
+
+watch(
+  saved,
+  (p, before) => {
+    test.value = null;
+    manual.value = false;
+    Object.assign(form, p ? describeProfile(p) : { maker: "cloudflare", route: "direct_byok" }, {
+      model: p?.model ?? "",
+      byokAlias: p?.byokAlias ?? "",
+      apiKey: "",
+      maxOutputTokens: p?.maxOutputTokens ?? undefined,
+      inputUsdPerMtok: p?.inputUsdPerMtok ?? undefined,
+      outputUsdPerMtok: p?.outputUsdPerMtok ?? undefined,
+    });
+    if (before !== undefined) void loadModels();
+  },
+  { immediate: true },
+);
+
+const priceNote = computed(() => {
+  if (form.maker === "cloudflare") return "Prices come from Cloudflare automatically.";
+  const { inputUsdPerMtok: i, outputUsdPerMtok: o } = form;
+  if (numOrNull(i) == null && numOrNull(o) == null) return "No price set, so the spending cap can't count this model. Add one under Advanced.";
+  return `Counted at $${numOrNull(i) ?? 0} in and $${numOrNull(o) ?? 0} out per million tokens for your spending cap.`;
+});
+const numOrNull = (v: unknown) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v));
+
+async function saveModel() {
+  if (!form.model.trim()) {
+    dialogs.fail("Choose a model first", direct.value && !available.value.length ? "Paste your API key and the models it can use appear in the list." : undefined);
+    return;
+  }
+  busy.value = true;
+  test.value = null;
+  try {
+    await $fetch(`/api/settings/models/${props.role}`, {
+      method: "PUT",
+      body: {
+        provider: form.maker === "cloudflare" ? "workers_ai" : form.route,
+        model: form.model,
+        vendor: direct.value ? form.maker : null,
+        byokAlias: form.maker !== "cloudflare" && form.route === "gateway_byok" ? form.byokAlias : null,
+        apiKey: direct.value && form.apiKey ? form.apiKey : null,
+        maxOutputTokens: numOrNull(form.maxOutputTokens),
+        inputUsdPerMtok: numOrNull(form.inputUsdPerMtok),
+        outputUsdPerMtok: numOrNull(form.outputUsdPerMtok),
+      },
+    });
+    form.apiKey = "";
+    await reloadProfiles();
+    dialogs.ok("Model saved", "Testing it now…");
+    await runTest();
+  } catch (e) {
+    dialogs.fail("Could not save the model", errorText(e));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function resetModel() {
+  const ok = await dialogs.confirm({
+    title: props.optional ? "Remove this model?" : "Reset to the default model?",
+    description: `${props.optional ? props.whenEmpty ?? "" : "Chats go back to the built-in Workers AI model."} Any API key stored for this model is deleted.`,
+    confirmLabel: props.optional ? "Remove" : "Reset",
+    danger: true,
+  });
+  if (!ok) return;
+  await $fetch(`/api/settings/models/${props.role}`, { method: "DELETE" });
+  await reloadProfiles();
+  dialogs.ok(props.optional ? "Removed" : "Reset to the default model");
+}
+
+async function runTest() {
+  testing.value = true;
+  try {
+    test.value = await $fetch<TestResult>(`/api/settings/models/${props.role}/test`, { method: "POST" });
+  } catch (e) {
+    dialogs.fail("Test failed", errorText(e));
+  } finally {
+    testing.value = false;
+  }
+  // The box is under the form, often below the part of the page in view.
+  await nextTick();
+  result.value?.scrollIntoView({ block: "nearest" });
+}
+</script>
+
+<template>
+  <UPageCard :description="description" variant="naked" orientation="horizontal" class="mb-2">
+    <UBadge
+      :label="saved ? `${saved.model}` : optional ? 'Not set' : 'Built-in default'"
+      :icon="saved?.keyHint ? 'i-lucide-key-round' : 'i-lucide-cpu'"
+      color="neutral"
+      variant="subtle"
+      class="lg:ms-auto"
+    />
+  </UPageCard>
+
+  <UPageCard variant="subtle">
+    <UForm :state="form" class="flex flex-col gap-5" @submit="saveModel">
+      <URadioGroup
+        :model-value="form.maker"
+        legend="Whose model?"
+        :items="MAKERS"
+        variant="card"
+        indicator="hidden"
+        :ui="{ fieldset: 'grid grid-cols-2 sm:grid-cols-3 gap-2', item: 'w-full' }"
+        data-model-maker
+        @update:model-value="(v: unknown) => pickMaker(v as Maker)"
+      />
+      <URadioGroup
+        v-if="form.maker !== 'cloudflare'"
+        :model-value="form.route"
+        legend="How do you pay for it?"
+        :items="routes"
+        @update:model-value="(v: unknown) => pickRoute(v as Route)"
+      />
+
+      <UFormField v-if="direct" label="API key" :required="!savedKey">
+        <UInput
+          v-model="form.apiKey"
+          type="password"
+          autocomplete="off"
+          :placeholder="savedKey ? `Saved (${savedKey.keyHint}); leave empty to use it` : 'Paste your key'"
+          :required="!savedKey"
+          class="w-full"
+          @update:model-value="keyChanged"
+        />
+        <template #help>
+          Get one at <ULink :to="info.keyUrl" external target="_blank" class="text-primary">{{ info.keySite }}</ULink>.
+          It's encrypted when you save and never shown again.
+        </template>
+      </UFormField>
+      <UFormField v-if="form.maker !== 'cloudflare' && form.route === 'gateway_byok'" label="Key alias" help="The name you gave the key under AI → AI Gateway → Provider keys (often “default”)." required>
+        <UInput v-model="form.byokAlias" placeholder="default" class="w-full" required />
+      </UFormField>
+
+      <UFormField label="Model" required :error="listError || undefined">
+        <div class="flex flex-col gap-2">
+          <UInput
+            v-if="typeId"
+            :model-value="form.model"
+            :placeholder="form.maker === 'cloudflare' ? '@cf/…' : direct ? 'The model id' : 'maker/model'"
+            class="w-full"
+            aria-label="Model id"
+            @update:model-value="(v: unknown) => pickModel(String(v ?? '').trim())"
+          />
+          <USelectMenu
+            v-else
+            :model-value="form.model || undefined"
+            :items="items"
+            value-key="value"
+            :loading="loadingModels"
+            :disabled="!canPick"
+            :placeholder="loadingModels ? 'Loading the models your key can use…' : canPick ? 'Choose a model…' : 'Paste your key to see its models'"
+            :search-input="{ placeholder: 'Search models…' }"
+            :filter-fields="['label', 'value', 'description']"
+            class="w-full"
+            aria-label="Model"
+            data-model-picker
+            @update:model-value="(v: unknown) => pickModel(String(v ?? ''))"
+          />
+          <div v-if="form.maker !== 'other'" class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <UButton
+              :label="manual ? 'Pick from the list' : 'Not in the list? Type its id'"
+              variant="link"
+              size="xs"
+              class="p-0"
+              @click="manual = !manual"
+            />
+            <UButton v-if="listError" label="Try again" variant="link" size="xs" class="p-0" @click="loadModels" />
+          </div>
+          <p v-if="blind" class="text-xs text-muted">This model can't see pictures. To send it photos, also set a model on the Images tab.</p>
+        </div>
+      </UFormField>
+
+      <UCollapsible>
+        <UButton label="Advanced" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down" class="-ms-2.5" />
+        <template #content>
+          <div class="grid sm:grid-cols-3 gap-4 pt-3">
+            <UFormField label="Max output tokens" hint="Optional">
+              <UInput v-model.number="form.maxOutputTokens" type="number" min="1" class="w-full" />
+            </UFormField>
+            <template v-if="form.maker !== 'cloudflare'">
+              <UFormField label="Input price" hint="USD / 1M tokens">
+                <UInput v-model.number="form.inputUsdPerMtok" type="number" min="0" step="any" class="w-full" />
+              </UFormField>
+              <UFormField label="Output price" hint="USD / 1M tokens">
+                <UInput v-model.number="form.outputUsdPerMtok" type="number" min="0" step="any" class="w-full" />
+              </UFormField>
+            </template>
+          </div>
+          <p v-if="form.maker !== 'cloudflare'" class="text-xs text-muted pt-2">
+            Known prices are filled in when you pick a model. They can change, so check your provider's pricing page.
+            With your own key, input the provider had cached is counted at its lower cached price for models NuxPilot knows.
+            <template v-if="form.maker === 'deepseek' && direct">DeepSeek costs half as much outside its peak hours, so real spend is usually lower.</template>
+          </p>
+        </template>
+      </UCollapsible>
+      <p v-if="form.model" class="text-xs text-muted -mt-2">{{ priceNote }}</p>
+
+      <div class="flex flex-wrap gap-2">
+        <UButton type="submit" label="Save and test" :loading="busy" />
+        <UButton v-if="saved || !optional" label="Test current" color="neutral" variant="outline" :loading="testing" :disabled="busy" @click="runTest" />
+        <UButton v-if="saved" :label="optional ? 'Remove' : 'Reset to default'" color="neutral" variant="ghost" :disabled="busy" @click="resetModel" />
+      </div>
+    </UForm>
+  </UPageCard>
+
+  <div v-if="test" ref="result" class="scroll-my-6">
+  <UAlert
+    :color="test.ok ? 'success' : 'error'"
+    variant="subtle"
+    :icon="test.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
+    :title="test.ok ? `Working · ${test.ms} ms` : 'The model did not answer'"
+    :description="test.ok ? `${tested} replied “${test.text}”` : `${tested}: ${test.error}`"
+  />
+  </div>
+</template>

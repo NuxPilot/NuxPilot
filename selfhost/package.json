@@ -1,0 +1,13 @@
+{
+  "name": "@nuxpilot/selfhost",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test gate.test.mjs"
+  },
+  "dependencies": {
+    "miniflare": "5.20261217.1"
+  }
+}
