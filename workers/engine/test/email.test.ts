@@ -1,3 +1,4 @@
+import PostalMime from "postal-mime";
 import { describe, expect, it } from "vitest";
 import { collectText } from "../src/channels/collect";
 import {
@@ -10,11 +11,45 @@ import {
   replySubject,
   safeAttachmentName,
   sendErrorText,
+  soleSender,
   stripQuoted,
   verifySender,
 } from "../src/channels/email";
 
 const cf = (value: string) => ({ key: "arc-authentication-results", value: `i=1; mx.cloudflare.net; ${value}` });
+
+const senderOf = async (...from: string[]) =>
+  soleSender((await PostalMime.parse(`${from.map((f) => `From: ${f}\r\n`).join("")}Subject: s\r\n\r\nhi`)).headers);
+
+describe("soleSender", () => {
+  it.each([
+    "Boss <boss@example.com>",
+    "boss@example.com",
+    '"Boss, The" <boss@example.com>',
+    "=?utf-8?Q?Boss=2C_The?= <boss@example.com>",
+    "=?utf-8?B?SsO2cmcgIlRoZSIgQm9zcw==?= <boss@example.com>",
+    "Jörg <boss@example.com>",
+    "Boss\r\n <boss@example.com>",
+  ])("reads an ordinary sender: %s", async (from) => expect(await senderOf(from)).toBe("boss@example.com"));
+
+  // Each of these names the owner and someone else; mail servers may check the other one.
+  it.each([
+    "boss@example.com, x@evil.com",
+    "x@evil.com, boss@example.com",
+    "<boss@example.com> <x@evil.com>",
+    "boss@example.com x@evil.com",
+    "x@evil.com <boss@example.com",
+    "<boss@example.com>x@evil.com",
+    "<x@evil.com <boss@example.com>>",
+    "Team: boss@example.com;",
+    "",
+  ])("names nobody when it isn't clear: %s", async (from) => expect(await senderOf(from)).toBeNull());
+
+  it("names nobody when there are two From lines, or none", async () => {
+    expect(await senderOf("x@evil.com", "boss@example.com")).toBeNull();
+    expect(await senderOf()).toBeNull();
+  });
+});
 
 describe("verifySender", () => {
   it("passes on DMARC, or aligned DKIM or SPF", () => {
@@ -27,6 +62,13 @@ describe("verifySender", () => {
     expect(verifySender([cf("dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=x@evil.com; dmarc=fail")], "boss@example.com").ok).toBe(false);
     expect(verifySender([{ key: "authentication-results", value: "mx.evil.com; dmarc=pass" }], "a@example.com").ok).toBe(false);
     expect(verifySender([], "a@example.com").ok).toBe(false);
+  });
+
+  it("a DMARC pass counts only for the domain it was given to", () => {
+    expect(verifySender([cf("dmarc=pass header.from=evil.com")], "boss@example.com").ok).toBe(false);
+    expect(verifySender([cf("dmarc=pass header.from=example.com.evil.com")], "boss@example.com").ok).toBe(false);
+    expect(verifySender([cf("dmarc=pass")], "boss@example.com").ok).toBe(false);
+    expect(verifySender([cf("dmarc=pass header.from=Example.com policy.dmarc=none")], "boss@example.com").ok).toBe(true);
   });
 
   it("only trusts the topmost Cloudflare result: forged ones below it don't count", () => {

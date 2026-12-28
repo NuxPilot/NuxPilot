@@ -205,6 +205,11 @@ describe("email gate", () => {
       await hub.onEmail(forged.email as never);
       expect(forged.out.rejected).toMatch(/could not be verified/);
 
+      // Someone else's mail, passing its own checks, with the owner's address first in the From line.
+      const posing = fakeEmail(mail("owner-a@nuxpilot.test", "dmarc=pass header.from=evil.test").replace("Someone <owner-a@nuxpilot.test>", "owner-a@nuxpilot.test, x@evil.test"), "x@evil.test");
+      await hub.onEmail(posing.email as never);
+      expect(posing.out.rejected).toMatch(/could not be verified/);
+
       const stranger = fakeEmail(mail("stranger@example.com", "dmarc=pass header.from=example.com"));
       await hub.onEmail(stranger.email as never);
       expect(stranger.out.rejected).toMatch(/does not accept mail from you/);

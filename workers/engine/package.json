@@ -11,10 +11,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.127",
+    "@ai-sdk/anthropic": "4.0.128",
     "@ai-sdk/deepseek": "3.0.105",
-    "@ai-sdk/google": "4.0.148",
-    "@ai-sdk/openai": "4.0.143",
+    "@ai-sdk/google": "4.0.149",
+    "@ai-sdk/openai": "4.0.144",
     "@ai-sdk/provider": "4.0.43",
     "@chat-adapter/messenger": "4.49.0",
     "@chat-adapter/shared": "4.49.0",
@@ -35,18 +35,18 @@
     "fflate": "0.8.4",
     "markdown-it": "15.2.1",
     "mimetext": "3.0.28",
-    "postal-mime": "2.7.6",
+    "postal-mime": "4.3.0",
     "unpdf": "3.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
-    "@cloudflare/workers-types": "5.20261217.1",
+    "@cloudflare/workers-types": "5.20261223.1",
     "@vitest/runner": "4.1.12",
-    "@vitest/snapshot": "4.1.12",
+    "@vitest/snapshot": "5.1.2",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
-    "vitest": "4.1.12",
+    "vitest": "5.1.2",
     "wrangler": "4.177.0"
   },
   "exports": {

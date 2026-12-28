@@ -2,7 +2,7 @@ import type { MessengerEvent } from "@cloudflare/think/messengers";
 import type { AgentEmail } from "agents/email";
 import PostalMime from "postal-mime";
 import { collectText } from "../../channels/collect";
-import { buildReply, htmlToText, isAutomated, type MailHeader, safeAttachmentName, stripQuoted, verifySender } from "../../channels/email";
+import { buildReply, htmlToText, isAutomated, type MailHeader, safeAttachmentName, soleSender, stripQuoted, verifySender } from "../../channels/email";
 import { accountEmail, findIdentity, linkDirect, normalizeEmail, touchIdentity } from "../../channels/identity";
 import { Chat } from "../chat";
 import { MAIN_CHAT_ID } from "./types";
@@ -21,8 +21,9 @@ export class InboundEmail extends HubService {
     const headers = parsed.headers as MailHeader[];
     if (isAutomated(headers)) return; // Never answer auto-replies, lists or bounces.
 
-    const from = normalizeEmail(parsed.from?.address ?? email.from);
-    const verdict = verifySender(headers, from);
+    const sender = soleSender(headers);
+    const from = normalizeEmail(sender ?? "");
+    const verdict = sender ? verifySender(headers, from) : { ok: false as const, reason: "no single sender address" };
     if (!verdict.ok) {
       console.warn("[email] unverified sender", JSON.stringify({ from, reason: verdict.reason }));
       await email.setReject("Sender could not be verified."); // over RPC: must be awaited

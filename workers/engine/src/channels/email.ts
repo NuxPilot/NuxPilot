@@ -1,4 +1,5 @@
 import { createMimeMessage } from "mimetext";
+import { addressParser } from "postal-mime";
 
 /**
  * Email channel helpers. Mail reaches the engine through Cloudflare Email Routing ("Send to a
@@ -22,8 +23,9 @@ const aligned = (fromDomain: string, d: string | undefined) =>
 /**
  * Is the From address genuine? Reads the authentication results Cloudflare's mail servers added
  * on arrival. Only the topmost such header counts: a sender can put fake ones further down, but
- * cannot get above the one Cloudflare prepends. Passes on DMARC, or on DKIM or SPF aligned with
- * the From domain.
+ * cannot get above the one Cloudflare prepends. Passes on DMARC for the From domain, or on DKIM or
+ * SPF aligned with it. The domain is compared because a malformed From can be read as one address
+ * here and as another by the mail server that checked it.
  */
 export function verifySender(headers: MailHeader[], fromAddress: string): SenderVerdict {
   const results = headers.find(
@@ -35,13 +37,22 @@ export function verifySender(headers: MailHeader[], fromAddress: string): Sender
   const v = results.value.toLowerCase();
   const fromDomain = domainOf(fromAddress);
 
-  if (/\bdmarc=pass\b/.test(v)) return { ok: true, via: "dmarc" };
+  const dmarc = /\bdmarc=pass\b[^;]*?\bheader\.from=([a-z0-9.-]+)/.exec(v);
+  if (dmarc && dmarc[1] === fromDomain) return { ok: true, via: "dmarc" };
   for (const m of v.matchAll(/\bdkim=pass\b[^;]*?\bheader\.d=([a-z0-9.-]+)/g)) {
     if (aligned(fromDomain, m[1])) return { ok: true, via: "dkim" };
   }
   const spf = /\bspf=pass\b[^;]*?\bsmtp\.mailfrom=(?:[^@\s;]*@)?([a-z0-9.-]+)/.exec(v);
   if (spf && aligned(fromDomain, spf[1])) return { ok: true, via: "spf" };
   return { ok: false, reason: "SPF, DKIM and DMARC did not pass for the From domain" };
+}
+
+/** The one address a mail is from. Null when there is none, or more than one could be meant. */
+export function soleSender(headers: MailHeader[]): string | null {
+  const from = headers.filter((h) => h.key === "from");
+  if (from.length !== 1) return null;
+  const list = addressParser(from[0]!.value);
+  return list.length === 1 && list[0]!.address ? list[0]!.address : null;
 }
 
 /** Mail clients that never want a reply: auto-responders, mailing lists, bounces. */

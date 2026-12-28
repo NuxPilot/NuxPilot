@@ -10,7 +10,11 @@ updates:
       ai-sdk: { patterns: ["ai", "@ai-sdk/*"] }
       chat-adapters: { patterns: ["chat", "@chat-adapter/*"] }
       nuxt: { patterns: ["nuxt", "nitro", "@nuxt/*", "vue", "vue-*"] }
-      dev-tools: { dependency-type: development }
+      # Big version jumps come on their own, so one that breaks doesn't hold up the rest.
+      dev-tools: { dependency-type: development, update-types: [minor, patch] }
+    ignore:
+      # TypeScript 7 has none of the functions typescript-eslint, scripts/ and e2e/serve.mjs call.
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
