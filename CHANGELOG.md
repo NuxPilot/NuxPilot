@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.8.1 (2026-12-28)
+
 **Security**
 - Email: a message with a malformed "From" line could be taken for one of yours. Pilot now answers only when the line names one address, and the mail server's check was for that address's domain.
 
