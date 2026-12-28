@@ -1,17 +1,21 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test as setup } from "@playwright/test";
 import { OWNER_FILE } from "./owner";
+import { holdScripts } from "./slow-start";
 
 // A fresh instance sends everyone to /setup; the first account becomes the owner.
 setup("create the owner through /setup", async ({ page, request }) => {
   const email = `owner-${Date.now()}@e2e.test`;
   const password = `e2e-${Math.random().toString(36).slice(2)}-Pass!`;
 
-  await page.goto("/");
+  // Typed before the page has finished loading: nothing may be lost.
+  const release = await holdScripts(page);
+  await page.goto("/", { waitUntil: "commit" });
   await expect(page).toHaveURL(/\/setup/);
   await page.getByLabel("Your name").fill("E2E Owner");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
+  release();
   await page.getByRole("button", { name: "Create owner account" }).click();
   // A new owner lands on Settings → Getting started with a welcome note and the checklist.
   await expect(page.getByText("Your owner account is ready")).toBeVisible();

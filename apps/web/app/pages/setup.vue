@@ -3,6 +3,7 @@ definePageMeta({ layout: "auth", title: "Set up" });
 
 const { me, refresh } = useMe();
 const state = reactive({ name: "", email: "", password: "", setupToken: "" });
+const ready = useEarlyForm(state);
 const error = ref("");
 const busy = ref(false);
 
@@ -42,7 +43,7 @@ async function createOwner() {
       <UFormField v-if="me?.setupNeedsToken" label="Setup token" name="setupToken" required help="The SETUP_TOKEN secret set on this deployment.">
         <UInput v-model="state.setupToken" type="password" autocomplete="off" class="w-full" />
       </UFormField>
-      <UButton type="submit" label="Create owner account" block :loading="busy" />
+      <UButton type="submit" label="Create owner account" block :disabled="!ready" :loading="busy" />
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="error" />
     </UForm>
   </UCard>

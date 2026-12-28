@@ -3,6 +3,7 @@ definePageMeta({ layout: "auth", title: "Sign in" });
 
 const { refresh } = useMe();
 const state = reactive({ email: "", password: "" });
+const ready = useEarlyForm(state);
 const error = ref("");
 const busy = ref(false);
 
@@ -50,7 +51,7 @@ async function signInPasskey() {
         <UFormField label="Password" name="password" required>
           <UInput v-model="state.password" type="password" autocomplete="current-password" class="w-full" />
         </UFormField>
-        <UButton type="submit" label="Sign in" color="neutral" variant="outline" block :loading="busy" />
+        <UButton type="submit" label="Sign in" color="neutral" variant="outline" block :disabled="!ready" :loading="busy" />
       </UForm>
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="error" />
     </div>
