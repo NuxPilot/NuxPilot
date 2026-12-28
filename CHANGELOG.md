@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.8.2 (2026-12-28)
+
 **Fixed**
 - Setup and sign-in keep what you typed while the page was still loading.
 
