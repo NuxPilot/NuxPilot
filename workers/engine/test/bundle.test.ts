@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync, zipSync, strToU8 } from "fflate";
 import { describe, expect, it } from "vitest";
-import { type Bundle, BUNDLE_FORMAT, buildZip, exportFileName, readZip, transcript } from "../src/portability/bundle";
+import { type Bundle, BUNDLE_FORMAT, buildZip, exportFileName, readZip, transcript, zipStream } from "../src/portability/bundle";
 
 const bundle = (): Bundle => ({
   manifest: { format: BUNDLE_FORMAT, version: 1, exportedAt: "2026-12-23T00:00:00.000Z", counts: { chats: 1 } },
@@ -22,8 +22,8 @@ const bundle = (): Bundle => ({
 });
 
 describe("export bundle", () => {
-  it("round-trips and adds readable copies", () => {
-    const zip = buildZip(bundle());
+  it("round-trips and adds readable copies", async () => {
+    const zip = await buildZip(bundle());
     const files = unzipSync(zip);
     expect(Object.keys(files)).toEqual(expect.arrayContaining(["README.md", "chats/main.md", "skills/shout/SKILL.md", "skills/shout/scripts/s.js", "files/workspace/notes/a.txt"]));
     // Only the current version is written out as files.
@@ -33,6 +33,18 @@ describe("export bundle", () => {
     expect(back.chats[0]!.messages).toHaveLength(2);
     expect(back.files).toEqual([{ path: "/workspace/notes/a.txt", bytes: strToU8("hello") }]);
     expect(back.skills.versions).toHaveLength(2);
+  });
+
+  it("reads each file only when its turn comes, and names the ones it couldn't read", async () => {
+    let read = 0;
+    const file = (path: string, bytes: Uint8Array | null) => ({ path, read: async () => (read++, bytes) });
+    const reader = zipStream(bundle(), { files: [file("/workspace/a.txt", strToU8("a")), file("/workspace/gone.pdf", null), file("/workspace/b.txt", strToU8("b"))], chatImages: [] }).getReader();
+    const chunks = [(await reader.read()).value!];
+    expect(read).toBe(0);
+    for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+    const back = readZip(new Uint8Array(await new Blob(chunks as Uint8Array<ArrayBuffer>[]).arrayBuffer()));
+    expect(back.files.map((f) => f.path)).toEqual(["/workspace/a.txt", "/workspace/b.txt"]);
+    expect(back.manifest).toMatchObject({ missing: ["/workspace/gone.pdf"], counts: { chats: 1, files: 2 } });
   });
 
   it("refuses what is not an export", () => {

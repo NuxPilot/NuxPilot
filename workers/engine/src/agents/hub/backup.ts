@@ -3,14 +3,14 @@ import { eq } from "drizzle-orm";
 import { listIdentities } from "../../channels/identity";
 import { safePath, WORKSPACE_ROOT } from "../../files";
 import { D1BlockProvider } from "../../memory";
-import { buildZip, type Bundle, BUNDLE_FORMAT, BUNDLE_VERSION, type ChatExport, exportFileName, MAX_BUNDLE_BYTES, readZip } from "../../portability/bundle";
+import { type Bundle, BUNDLE_FORMAT, BUNDLE_VERSION, type ChatExport, exportFileName, type LazyFiles, MAX_BUNDLE_BYTES, MAX_EXPORT_BYTES, messageText, readZip, zipStream } from "../../portability/bundle";
 import type { ForeignFile } from "../../portability/foreign";
 import { renderSkillMd, type SkillDraft } from "../../skills/forge";
 import { CHAT_IMAGE_SCHEME, CHAT_IMAGE_TYPES, chatImageKey, chatImageKeys } from "../../stored-files";
-import { validTimezone } from "../../tasks/schedule";
 import type { TaskRow } from "../../tasks/store";
 import { Chat } from "../chat";
 import { type ForeignChoices, type ImportReport, MAIN_CHAT_ID } from "./types";
+import { Preferences } from "./preferences";
 import { HubService } from "./service";
 import { WEB_SEARCH_SETTING } from "./web-search";
 
@@ -47,14 +47,16 @@ export class Backup extends HubService {
   /** Chats read ahead for an export (`?prepare=1`), as of their last activity. */
   #ahead = new Map<string, { updatedAt: number; readAt: number; messages: unknown[] }>();
   #job: ImportJob | null = null;
+  #preferences = new Preferences(this.hub);
 
   /** The zip. With `?prepare=1`: read the next few chats, and say how many are ready. */
   async exportResponse(url: URL): Promise<Response> {
     try {
       if (url.searchParams.has("prepare")) return Response.json(await this.#readAhead());
-      const zip = buildZip(await this.#collectBundle());
+      const files = await this.#listFiles();
+      const bundle = await this.#collectBundle();
       this.#ahead.clear();
-      return new Response(zip, {
+      return new Response(zipStream(bundle, { files, chatImages: this.#listImages(bundle.chats) }), {
         headers: {
           "content-type": "application/zip",
           "content-disposition": `attachment; filename="${exportFileName(new Date())}"`,
@@ -114,7 +116,46 @@ export class Backup extends HubService {
     }
   }
 
-  /** Everything that is the owner's, and nothing secret (see portability/bundle.ts). */
+  /** Every workspace file, to be read when the zip gets to it. */
+  async #listFiles(): Promise<LazyFiles["files"]> {
+    const files: LazyFiles["files"] = [];
+    let bytes = 0;
+    const walk = async (dir: string) => {
+      const entries = await this.hub.files.readdir(dir).catch(() => []); // a new workspace has no folder yet
+      for (const e of entries) {
+        const path = `${dir}/${e.name}`;
+        if (e.isDirectory) await walk(path);
+        else if (e.isFile) {
+          bytes += e.size;
+          if (bytes > MAX_EXPORT_BYTES) throw new Error("The workspace is too large to export in one file (over 1.5 GB). Download big files from Files first, then remove them.");
+          // A file whose R2 object is gone is named in the manifest rather than failing the whole export.
+          files.push({ path, read: () => this.hub.files.read(path).catch(() => null) });
+        }
+      }
+    };
+    await walk(WORKSPACE_ROOT);
+    return files;
+  }
+
+  /** The images the chats' messages name. */
+  #listImages(chats: ChatExport[]): LazyFiles["chatImages"] {
+    const keys = new Set(chats.flatMap((c) => [...chatImageKeys(c.messages as { parts?: unknown[] }[])]));
+    return [...keys].map((key) => {
+      const image = {
+        key,
+        type: "application/octet-stream",
+        read: async () => {
+          const obj = await this.env.FILES?.get(this.hub.files.objectKey(key));
+          if (!obj) return null;
+          image.type = obj.httpMetadata?.contentType ?? image.type;
+          return new Uint8Array(await obj.arrayBuffer());
+        },
+      };
+      return image;
+    });
+  }
+
+  /** Everything that is the owner's, and nothing secret (see portability/bundle.ts). Files and images go in separately. */
   async #collectBundle(): Promise<Bundle> {
     const db = createDb(this.env.DB);
     const memory = await db.query.memoryBlocks.findMany({ where: eq(schema.memoryBlocks.userId, this.hub.name) });
@@ -132,38 +173,7 @@ export class Backup extends HubService {
         messages,
       });
     }
-    const files: Bundle["files"] = [];
-    let bytes = 0;
-    const walk = async (dir: string) => {
-      let entries;
-      try {
-        entries = await this.hub.files.readdir(dir);
-      } catch {
-        return;
-      }
-      for (const e of entries) {
-        const path = `${dir}/${e.name}`;
-        if (e.isDirectory) await walk(path);
-        else if (e.isFile) {
-          bytes += e.size;
-          if (bytes > MAX_BUNDLE_BYTES) throw new Error("The workspace is too large to export in one file (over 80 MB). Download big files from Files first, then remove them.");
-          // A file whose R2 object is gone is left out rather than failing the whole export.
-          const data = await this.hub.files.read(path).catch(() => null);
-          if (data) files.push({ path, bytes: data });
-        }
-      }
-    };
-    await walk(WORKSPACE_ROOT);
-    const chatImages: NonNullable<Bundle["chatImages"]> = [];
-    for (const key of new Set(chats.flatMap((c) => [...chatImageKeys(c.messages as { parts?: unknown[] }[])]))) {
-      const obj = await this.env.FILES?.get(this.hub.files.objectKey(key));
-      if (!obj) continue;
-      bytes += obj.size;
-      if (bytes > MAX_BUNDLE_BYTES) throw new Error("The workspace and chat images are too large to export in one file (over 80 MB). Download big files from Files first, then remove them.");
-      chatImages.push({ key, type: obj.httpMetadata?.contentType ?? "application/octet-stream", bytes: new Uint8Array(await obj.arrayBuffer()) });
-    }
     const { [WEB_SEARCH_SETTING]: _search, ...settings } = this.hub.settings();
-    const notice = this.hub.channelStore.channelConfig().notify?.preference;
     this.hub.skillStore.summaries(); // makes sure the forge tables exist
     const skills = {
       skills: this.hub.sql`SELECT * FROM forge_skills`.map((r) => ({ ...r })),
@@ -174,7 +184,8 @@ export class Backup extends HubService {
     };
     const bundle: Bundle = {
       manifest: { format: BUNDLE_FORMAT, version: BUNDLE_VERSION, exportedAt: new Date().toISOString(), counts: {} },
-      settings: { ...settings, ...(notice ? { noticePreference: notice } : {}) },
+      settings,
+      preferences: await this.#preferences.collect(),
       memoryBlocks: memory.map((m) => ({ label: m.label, content: m.content })),
       rules: this.hub.learning.rules().map((r) => ({ text: r.text, active: r.active, provenance: r.provenance, createdAt: r.createdAt })),
       tasks: this.hub.taskStore.all().map((t) => ({ ...t, once_schedule_id: null, last_key: null })),
@@ -183,15 +194,12 @@ export class Backup extends HubService {
       channels: (await listIdentities(this.env, this.hub.name)).map((i) => ({ platform: i.platform, display: i.display })),
       chats,
       projects: this.hub.projects.all().map((p) => ({ id: p.id, name: p.name, slug: p.slug, instructions: p.instructions, createdAt: p.created_at })),
-      files,
-      chatImages,
+      files: [],
     };
     bundle.manifest.counts = {
       chats: chats.length,
       projects: bundle.projects?.length ?? 0,
       messages: chats.reduce((n, c) => n + c.messages.length, 0),
-      files: files.length,
-      chatImages: chatImages.length,
       skills: skills.skills.length,
       tasks: bundle.tasks.length,
       rules: bundle.rules.length,
@@ -227,10 +235,14 @@ export class Backup extends HubService {
 
   /** Everything before the chats: memory, rules, skills, tasks and projects. */
   async #importBasics(b: Bundle): Promise<ImportReport> {
-    const r: ImportReport = { chats: 0, messages: 0, projects: 0, files: 0, filesSkipped: 0, skills: 0, tasks: 0, rules: 0, memory: [], notes: [] };
+    const r: ImportReport = { settings: [], chats: 0, messages: 0, projects: 0, files: 0, filesSkipped: 0, skills: 0, tasks: 0, rules: 0, memory: [], notes: [] };
     const now = Date.now();
 
-    if (b.settings.timezone && validTimezone(b.settings.timezone) && !this.hub.settings().timezone) await this.hub.setTimezone(b.settings.timezone);
+    // Exports made before 0.8.0 have only these two settings.
+    const old = { models: [], timezone: b.settings.timezone, noticePreference: b.settings.noticePreference };
+    const { restored, notes } = await this.#preferences.restore(b.preferences ?? old);
+    r.settings.push(...restored);
+    r.notes.push(...notes);
 
     // Memory and instructions: fill empty blocks; keep a differing copy as a file.
     const memory = (label: string) => new D1BlockProvider(this.env, this.hub.name, label, "import");
@@ -253,7 +265,7 @@ export class Backup extends HubService {
     for (const rule of b.rules) {
       if (!rule.text || have.has(rule.text.toLowerCase())) continue;
       try {
-        const added = this.hub.learning.addRule(rule.text, { source: "owner", why: "Imported" });
+        const added = this.hub.learning.addRule(rule.text, { source: "owner", why: "Imported" }, Number(rule.createdAt) || now);
         if (!rule.active) this.hub.learning.setRuleActive(added.id, false);
         r.rules++;
       } catch (err) {
@@ -304,6 +316,9 @@ export class Backup extends HubService {
       if (c.id !== MAIN_CHAT_ID && c.projectId && this.hub.projects.get(c.projectId)) {
         this.hub.sql`UPDATE chat_meta SET project_id = ${c.projectId} WHERE id = ${c.id}`;
       }
+      // The chat list keeps its order and its previews.
+      const last = c.messages.map(messageText).filter(Boolean).at(-1);
+      this.hub.sql`UPDATE chat_meta SET created_at = ${Number(c.createdAt) || Date.now()}, updated_at = ${Number(c.updatedAt) || Date.now()}, preview = ${last?.slice(0, 500) ?? null} WHERE id = ${c.id}`;
       r.chats++;
     }
     const chat = await this.hub.subAgent(Chat, c.id);
@@ -338,6 +353,7 @@ export class Backup extends HubService {
     if (b.mcpServers.length) r.notes.push(`Reconnect connectors in Settings → Connectors: ${b.mcpServers.map((m) => `${m.name} (${m.url})`).join(", ")}.`);
     if (b.channels.length) r.notes.push(`Link your apps again in Settings → Channels: ${[...new Set(b.channels.map((c) => c.platform))].join(", ")}.`);
     r.notes.push("Add your model API keys and skill secrets again; exports never contain them.");
+    if (b.manifest.missing?.length) r.notes.push(`These files could not be read when the export was made, so they aren't in it: ${b.manifest.missing.slice(0, 20).join(", ")}${b.manifest.missing.length > 20 ? ", …" : ""}.`);
     this.hub.refresh();
     return r;
   }

@@ -3,6 +3,7 @@ import ForeignImport from "~/components/settings/ForeignImport.client.vue";
 
 definePageMeta({ title: "Backup" });
 interface ImportReport {
+  settings?: string[];
   chats: number;
   messages: number;
   projects?: number;
@@ -84,13 +85,24 @@ async function upload(event: Event) {
   report.value = null;
   try {
     progress.value = "Reading the zip";
-    const start = await step(`${base.value}/import?steps=1`, { method: "POST", body: file, headers: { "content-type": "application/zip" } });
+    const { splitBackup } = await import("~/utils/backup-zip");
+    const parts = splitBackup(new Uint8Array(await file.arrayBuffer()));
+    const send = (body: Uint8Array<ArrayBuffer>, query = "") => step(`${base.value}/import${query}`, { method: "POST", body, headers: { "content-type": "application/zip" } });
+    const start = await send(parts.core(), "?steps=1");
     const { job, total } = (await start.json()) as { job: string; total: number };
-    while (!report.value) {
+    let done: ImportReport | null = null;
+    while (!done) {
       const r = (await (await step(`${base.value}/import?job=${job}`, { method: "POST" })).json()) as { left: number; report?: ImportReport };
       progress.value = `Importing chats: ${total - r.left} of ${total}`;
-      if (r.report) report.value = r.report;
+      done = r.report ?? null;
     }
+    for (let i = 0; i < parts.batches; i++) {
+      progress.value = `Importing files: part ${i + 1} of ${parts.batches}`;
+      const r = (await (await send(parts.batch(i))).json()) as ImportReport;
+      done.files += r.files;
+      done.filesSkipped += r.filesSkipped;
+    }
+    report.value = done;
     dialogs.ok("Imported");
   } catch (e) {
     dialogs.fail("Could not import", errorText(e));
@@ -104,7 +116,7 @@ async function upload(event: Event) {
 <template>
   <UPageCard
     title="Export"
-    description="Download everything your assistant knows and has made: memory and instructions, learned rules, tasks, skills, chats and workspace files. API keys, secrets, channel tokens and connector logins are never included."
+    description="Download everything your assistant knows and has made: your settings, memory and instructions, learned rules, tasks, skills, chats and workspace files. API keys, secrets, channel tokens and connector logins are never included."
     variant="subtle"
   >
     <UButton icon="i-lucide-download" label="Download export" :loading="exporting" :disabled="importing" class="self-start" @click="download" />
@@ -125,6 +137,7 @@ async function upload(event: Event) {
         {{ report.tasks }} tasks and {{ report.rules }} rules.
         <template v-if="report.filesSkipped"> {{ report.filesSkipped }} files were already here and kept.</template>
       </p>
+      <p v-if="report.settings?.length" class="text-muted">Settings: {{ report.settings.join(", ") }}</p>
       <p v-for="m in report.memory" :key="m" class="text-muted">Memory: {{ m }}</p>
       <p v-for="n in report.notes" :key="n" class="text-muted">{{ n }}</p>
     </div>
@@ -134,5 +147,5 @@ async function upload(event: Event) {
     <ForeignImport v-if="me?.user" :user-id="me.user.id" />
   </ClientOnly>
 
-  <UPageCard title="Version" variant="subtle" :description="`This instance runs version ${appVersion}. To update: pull the latest code, then run pnpm run deploy, which applies database migrations before it deploys. Export a backup first.`" />
+  <UPageCard title="Version" variant="subtle" :description="`This instance runs version ${appVersion}. To update: export a backup, then run pnpm nuxpilot update in your NuxPilot folder. In Docker: git pull, then docker compose up -d --build.`" />
 </template>

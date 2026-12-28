@@ -22,20 +22,22 @@ A passkey lets you sign in with your fingerprint, face or device PIN instead of 
 ## Back up (export)
 
 **Settings → Backup → Download export** downloads `assistant-export-<date>.zip`, containing:
-- settings, memory, instructions and learned rules
+- your settings: Pilot's name, timezone, tool rules, browser sites, spending limits, where notices go, voice replies, and which models you use
+- memory, instructions and learned rules
 - tasks, skills (with their files), projects, connector list, linked channel accounts
 - chats (as data for import, and as readable Markdown)
 - your workspace files
 
 It **never** includes API keys, tool secrets, channel tokens, connector sign-ins or passwords. After importing somewhere else, you reconnect those.
 
-With many chats this takes a little while: the page shows how many it has read. Keep it open until the file downloads.
+With many chats this takes a little while: the page shows how many it has read. Keep it open until the file downloads. An export can hold up to 1.5 GB of files.
 
 Export before updating, and every so often.
 
 ## Restore (import)
 
 **Settings → Backup → Import a zip** takes an export back, here or on a new NuxPilot. It only **adds**, never deletes or overwrites:
+- Settings are filled in where you haven't set them yet. Models that need a key are listed for you to set up again.
 - Chats, files, skills, tasks and rules are added if they aren't already there. Existing chats get only the messages they're missing.
 - A memory block that differs from yours is saved as a file in `imports/` for you to compare and merge by hand.
 - One-off tasks whose time has passed come in paused.
@@ -72,7 +74,11 @@ To update:
 1. **Download an export** first.
 2. In your NuxPilot folder, run `pnpm nuxpilot update`.
 
-This gets the latest code, builds it, updates the database, then deploys the engine and the web app. If the build fails, the version you're running stays as it is.
+This gets the latest release, builds it, updates the database, then deploys the engine and the web app. If the build fails, the version you're running stays as it is. You can skip versions: it catches up in one go.
+
+[What changed in each version](../../CHANGELOG.md)
+
+To try the newest code before it's released, add `--unreleased`.
 
 If you changed the code yourself, run `pnpm nuxpilot deploy` to put your changes live.
 

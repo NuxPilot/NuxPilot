@@ -1,5 +1,7 @@
 # NuxPilot
 
+> **NuxPilot is in beta.** Things may still change or break before version 1.0.0. Download an export (Settings → Backup) before you update.
+
 A personal AI assistant you run on your own Cloudflare account. It chats on the web, Telegram, Discord, Slack, WhatsApp, Messenger and email, remembers what matters, runs scheduled tasks and background research, writes and tests its own skills, and learns from your feedback.
 
 The assistant is called **Pilot** until you rename it (Settings → Personalise).
@@ -8,7 +10,8 @@ The assistant is called **Pilot** until you rename it (Settings → Personalise)
 - **Install on Cloudflare** (recommended; needs the Workers Paid plan, $5 a month): clone, then `pnpm nuxpilot setup`. [Guide](docs/user/01-install.md).
 - **Or run it in Docker** (beta, with your own AI key): `docker compose up -d --build`. [Guide and what's different](docs/user/22-docker.md).
 - **User guide: [docs/user](docs/user/README.md)** (installing, setting up channels, and every feature).
-- Developer docs: [build plan](docs/PLAN.md), [testing](docs/TESTING.md), and one file per phase in [docs](docs).
+- Developer docs: [build plan](docs/PLAN.md), [testing](docs/TESTING.md), [releasing](docs/RELEASING.md), and one file per phase in [docs](docs).
+- [What changed in each version](CHANGELOG.md)
 
 ## Licence
 

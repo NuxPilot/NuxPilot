@@ -20,7 +20,7 @@ onMounted(async () => {
 
 const show = computed(() => info.value?.newer && info.value.latest && dismissed.value !== info.value.latest);
 const tip = computed(() =>
-  info.value ? `Version ${info.value.latest} is out (you have ${info.value.current}). Update: pull, then pnpm run deploy.${info.value.notes ? `\n\n${info.value.notes}` : ""}` : "",
+  info.value ? `Version ${info.value.latest} is out (you have ${info.value.current}). How to update: Settings → Backup.${info.value.notes ? `\n\n${info.value.notes}` : ""}` : "",
 );
 </script>
 

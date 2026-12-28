@@ -1,0 +1,18 @@
+# Changelog
+
+What changed for the people who use NuxPilot, newest first. Versions below 1.0.0 are the beta. [How to update](docs/user/18-security-backup-updates.md#updating).
+
+## Unreleased
+
+## 0.8.0 (2026-12-28)
+
+**New**
+- Run more than one copy on the same Cloudflare account, such as a test copy beside your own: `pnpm nuxpilot setup --name pilot-test`.
+- `pnpm nuxpilot update` moves you to the latest release, and the sidebar says when there is one.
+- Exports carry your settings: Pilot's name, timezone, tool rules, browser sites, spending limits, where notices go, voice replies, and which models you use (never a key).
+- Exports can be up to 1.5 GB (it was 80 MB).
+
+**Better**
+- Imported chats keep their dates, order and previews.
+- Setup shows which Cloudflare account it's using, and asks before it touches a NuxPilot that this folder didn't make.
+- An export names any file it couldn't read.

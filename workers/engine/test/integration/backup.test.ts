@@ -1,5 +1,5 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { createDb, schema } from "@nuxpilot/db";
+import { assistantNameKey, createDb, getToolRules, schema, setToolRules } from "@nuxpilot/db";
 import { getAgentByName } from "agents";
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ const inHub = async <R>(uid: string, fn: (hub: Hub) => Promise<R> | R) =>
 const db = () => createDb(env.DB);
 
 beforeAll(async () => {
-  await db().insert(schema.user).values(["bk-a", "bk-b", "bk-c", "bk-d", "bk-e", "bk-f"].map((id) => ({ id, name: id, email: `${id}@nuxpilot.test` }))).onConflictDoNothing();
+  await db().insert(schema.user).values(["bk-a", "bk-b", "bk-c", "bk-d", "bk-e", "bk-f", "bk-g", "bk-h"].map((id) => ({ id, name: id, email: `${id}@nuxpilot.test` }))).onConflictDoNothing();
 });
 
 describe("backup", () => {
@@ -102,6 +102,50 @@ describe("backup", () => {
       expect(p).toMatchObject({ name: "Thesis", folder: "/workspace/projects/thesis", instructions: "Cite papers." });
       expect(hub.state.chats.find((c) => c.title === "Lit review")).toMatchObject({ projectId: p!.id, archivedAt: expect.any(Number) });
       expect(await hub.workspace.fs.stat("/workspace/projects/thesis/notes.md")).toBeTruthy();
+    });
+  });
+
+  it("carries the owner's settings, never a key, and keeps what is already set", async () => {
+    await db().insert(schema.credentials).values({ id: "bk-key", userId: "bk-g", name: "llm:chat", kind: "llm", ciphertext: "sealed-bytes", iv: "iv", keyVersion: 1, hint: "9999" });
+    await db().insert(schema.modelProfiles).values([
+      { id: "bk-g:chat", userId: "bk-g", role: "chat", label: "chat model", provider: "direct_byok", model: "deepseek-chat", vendor: "deepseek", credentialId: "bk-key", active: true },
+      { id: "bk-g:background", userId: "bk-g", role: "background", label: "background model", provider: "workers_ai", model: "@cf/test/model", active: true },
+    ]);
+    await db().insert(schema.budgets).values([
+      { userId: "bk-g", dailyUsd: 2, monthlyUsd: null, hardStop: true },
+      { userId: "bk-h", dailyUsd: 5, monthlyUsd: 50, hardStop: false },
+    ]);
+    await db().insert(schema.settings).values({ key: assistantNameKey("bk-g"), valueJson: '"Jeeves"' });
+    await setToolRules(db(), "bk-g", { delete: "deny" });
+    const old = Date.UTC(2026, 0, 5);
+    const zip = await inHub("bk-g", async (hub) => {
+      await hub.setTimezone("Asia/Tokyo");
+      await hub.setBrowserSites({ mode: "only", sites: ["example.com"], cdns: true });
+      await hub.setNoticePreference("email");
+      const chat = await hub.createChat({ title: "Old one" });
+      await (await hub.subAgent(Chat, chat.id)).addMessages([{ id: "o1", role: "user", parts: [{ type: "text", text: "From January" }] }] as never);
+      hub.sql`UPDATE chat_meta SET created_at = ${old}, updated_at = ${old} WHERE id = ${chat.id}`;
+      return new Uint8Array(await (await hub.onRequest(new Request("https://x/agents/hub/bk-g/export"))).arrayBuffer());
+    });
+    const b = readZip(zip);
+    expect(b.preferences!.models).toHaveLength(2);
+    expect(JSON.stringify(b)).not.toMatch(/sealed-bytes|bk-key|9999/);
+
+    await inHub("bk-h", async (hub) => {
+      const post = async () => (await (await hub.onRequest(new Request("https://x/agents/hub/bk-h/import", { method: "POST", body: zip }))).json()) as { settings: string[]; notes: string[] };
+      const report = await post();
+      expect(report.settings).toEqual(expect.arrayContaining(["assistant name", "timezone", "tool rules", "browser sites", "where notices go"]));
+      expect(report.settings).not.toContain("spending limits");
+      expect(report.notes.join(" ")).toMatch(/chat: DeepSeek deepseek-chat/);
+      expect(await hub.assistantName()).toBe("Jeeves");
+      expect(await hub.ownerTimezone()).toBe("Asia/Tokyo");
+      expect(await hub.browserSites()).toMatchObject({ mode: "only", sites: ["example.com"] });
+      expect(await getToolRules(db(), "bk-h")).toEqual({ delete: "deny" });
+      expect(await db().query.budgets.findFirst({ where: eq(schema.budgets.userId, "bk-h") })).toMatchObject({ dailyUsd: 5, monthlyUsd: 50 });
+      // A model that needs a key must not be switched on without one: every chat would fail.
+      expect(await db().query.modelProfiles.findFirst({ where: eq(schema.modelProfiles.id, "bk-h:chat") })).toBeUndefined();
+      expect(hub.state.chats.find((c) => c.title === "Old one")).toMatchObject({ createdAt: old, updatedAt: old, preview: "From January" });
+      expect((await post()).settings).toEqual([]);
     });
   });
 

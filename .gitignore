@@ -27,3 +27,6 @@ workers/engine/src/vendor/
 # Owner's private notes and test plans (never pushed)
 MYSTUFF/
 selfhost/app/
+
+# Written by scripts/release.mjs on GitHub
+/release/

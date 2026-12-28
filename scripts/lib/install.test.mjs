@@ -1,17 +1,28 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { test } from "node:test";
-import { cleanDomain, deploy, deployedUrl, parseJson, setup, webConfig } from "./install.mjs";
+import { cleanDomain, cleanName, deploy, deployedUrl, engineConfig, parseJson, RELEASES, setup, webConfig } from "./install.mjs";
 
-const BASE = { name: "x", d1_databases: [{ binding: "DB", database_id: "tracked" }] };
+const BASE = {
+  name: "x",
+  d1_databases: [{ binding: "DB", database_name: "nuxpilot-db", database_id: "tracked" }],
+  r2_buckets: [{ binding: "FILES", bucket_name: "nuxpilot-files" }],
+  workflows: [{ name: "nuxpilot-research", binding: "R" }],
+  services: [{ binding: "ENGINE", service: "nuxpilot-engine", entrypoint: "EngineApi" }],
+  ratelimits: [{ name: "AUTH_LIMITER", namespace_id: "1001" }],
+};
 
 /** A pretend Cloudflare account. `secrets` maps an existing Worker to its secret names. */
-function fake({ options = { yes: true }, files = {}, secrets = {}, database = false, bucket = false, answers = [], accounts = [{ id: "a1", name: "Me" }], fail = () => null } = {}) {
+function fake({ options = { yes: true }, files = {}, secrets = {}, database = false, bucket = false, answers = [], accounts = [{ id: "a1", name: "Me" }], fail = () => null, name = "nuxpilot" } = {}) {
   const calls = [];
   const state = { files: structuredClone(files), configs: {}, uploads: {}, log: [], calls };
   let n = 0;
   const ok = (v) => ({ code: 0, out: typeof v === "string" ? v : JSON.stringify(v) });
   const ctx = {
     options,
+    name,
+    folder: ".nuxpilot",
     log: (t) => state.log.push(t),
     random: () => `random${++n}`,
     account: (id) => (state.account = id),
@@ -35,7 +46,7 @@ function fake({ options = { yes: true }, files = {}, secrets = {}, database = fa
       const broken = fail(line);
       if (broken) return { code: 1, out: broken };
       if (line.startsWith("whoami")) return ok({ loggedIn: true, accounts });
-      if (line.startsWith("d1 list")) return ok(database ? [{ name: "nuxpilot-db", uuid: "db1" }] : []);
+      if (line.startsWith("d1 list")) return ok(database ? [{ name: `${name}-db`, uuid: "db1" }] : []);
       if (line.startsWith("d1 create")) return ((database = true), ok("created"));
       if (line.startsWith("r2 bucket info")) return bucket ? ok({}) : { code: 1, out: "The specified bucket does not exist. [code: 10006]" };
       if (line.startsWith("secret list")) return secrets[args.at(-1)] ? ok(secrets[args.at(-1)].map((name) => ({ name }))) : { code: 1, out: `Worker "${args.at(-1)}" not found.` };
@@ -105,10 +116,62 @@ test("a domain sets the route and the sign-in address; without one neither is to
   const c = webConfig(BASE, { databaseId: "d", domain: "pilot.example.com" });
   assert.deepEqual(c.routes, [{ pattern: "pilot.example.com", custom_domain: true }]);
   assert.equal(c.vars.BETTER_AUTH_URL, "https://pilot.example.com");
-  assert.deepEqual(Object.keys(webConfig(BASE, { databaseId: "d" })), ["name", "d1_databases"]);
+  const plain = webConfig(BASE, { databaseId: "d" });
+  assert.equal(plain.routes, undefined);
+  assert.equal(plain.vars.BETTER_AUTH_URL, undefined);
   assert.equal(cleanDomain(" https://Pilot.Example.com/ "), "pilot.example.com");
   assert.equal(cleanDomain(""), null);
   for (const bad of ["localhost", "a b.com", "x.com/path", "-a.com"]) assert.throws(() => cleanDomain(bad));
+});
+
+test("a named copy shares nothing with the default one", async () => {
+  const { ctx, state } = fake({ name: "pilot-test" });
+  // The real configs, so a new part that isn't renamed is caught here.
+  const ts = createRequire(new URL("../../apps/web/package.json", import.meta.url))("typescript");
+  const at = { engine: "../../workers/engine/wrangler.jsonc", web: "../../apps/web/wrangler.jsonc" };
+  ctx.readConfig = (which) => ts.parseConfigFileTextToJson("x.jsonc", readFileSync(new URL(at[which], import.meta.url), "utf8")).config;
+  await setup(ctx);
+  assert.ok(state.calls.includes("d1 create pilot-test-db"));
+  assert.ok(state.calls.includes("r2 bucket create pilot-test-files"));
+  assert.ok(state.calls.includes("secret list --name pilot-test-engine"));
+  assert.ok(state.calls.includes("d1 migrations apply pilot-test-db --remote"));
+  const { engine, web } = state.configs;
+  assert.doesNotMatch(JSON.stringify([engine, web]).replaceAll(RELEASES, ""), /nuxpilot|"100\d"/);
+  assert.equal(engine.name, "pilot-test-engine");
+  assert.equal(web.services[0].service, "pilot-test-engine");
+  assert.match(web.ratelimits[0].namespace_id, /^[1-9]\d{4,9}$/);
+});
+
+test("the default copy keeps the names it always had", () => {
+  const settings = { databaseId: "d" };
+  assert.deepEqual(engineConfig(BASE, settings), { ...BASE, name: "nuxpilot-engine", d1_databases: [{ ...BASE.d1_databases[0], database_id: "d" }] });
+  const web = webConfig(BASE, settings);
+  assert.deepEqual([web.name, web.services, web.ratelimits], ["nuxpilot-web", BASE.services, BASE.ratelimits]);
+});
+
+test("names Cloudflare would refuse are turned away", () => {
+  assert.equal(cleanName(undefined), "nuxpilot");
+  assert.equal(cleanName("pilot-2"), "pilot-2");
+  for (const bad of ["", "a", "Pilot", "a_b", "-a", "a-", "1a", "../x", "a b", "a;b", "x".repeat(41)]) assert.throws(() => cleanName(bad), /can't be used/, bad);
+});
+
+test("the update check is on, and can be switched off", () => {
+  assert.equal(webConfig(BASE, { databaseId: "d" }).vars.UPDATE_MANIFEST_URL, RELEASES);
+  assert.equal(webConfig(BASE, { databaseId: "d", updateCheck: false }).vars.UPDATE_MANIFEST_URL, "");
+});
+
+test("it asks before taking over a NuxPilot this folder didn't make", async () => {
+  const there = { secrets: LIVE, database: true, bucket: true, options: {} };
+  const no = fake({ ...there, answers: ["n"] });
+  await assert.rejects(setup(no.ctx), /Nothing was changed/);
+  assert.ok(!no.state.calls.includes("build"));
+  const yes = fake({ ...there, answers: ["y"] });
+  await setup(yes.ctx);
+  assert.ok(yes.state.calls.includes("deploy web"));
+  // Already this folder's own: no question.
+  const own = fake({ ...there, files: { settings: { databaseId: "db1", accountId: "a1" } } });
+  await setup(own.ctx);
+  assert.ok(own.state.calls.includes("deploy web"));
 });
 
 test("reads wrangler's output", () => {

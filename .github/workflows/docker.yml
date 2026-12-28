@@ -9,6 +9,32 @@ on:
     paths: *paths
 
 jobs:
+  # What `git pull` and `docker compose up -d --build` do to someone on the last release.
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the last release, update it, and still be signed in
+        run: |
+          set -euo pipefail
+          HEAD_SHA=$(git rev-parse HEAD)
+          # The newest release that isn't this very commit.
+          LAST=$(git tag --list 'v*' --no-contains "$HEAD_SHA" --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -z "$LAST" ]; then echo "No earlier release yet, so there is nothing to update from."; exit 0; fi
+          echo "Updating from $LAST"
+          B=http://localhost:8080
+          git checkout -q "$LAST"
+          docker compose up -d --build --wait --wait-timeout 90
+          TOKEN=$(docker compose logs --no-log-prefix nuxpilot | sed -n 's/^Setup token: //p')
+          curl -sf -c jar -o /dev/null -X POST "$B/api/auth/sign-up/email" -H "origin: $B" -H "content-type: application/json" -H "x-setup-token: $TOKEN" -d '{"name":"CI","email":"ci@example.test","password":"ci-password-123"}'
+          curl -sf -b jar "$B/api/me" | grep -q ci@example.test
+          git checkout -q "$HEAD_SHA"
+          docker compose up -d --build --wait --wait-timeout 90
+          curl -sf -b jar "$B/api/me" | grep -q ci@example.test
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20

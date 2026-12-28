@@ -10,6 +10,8 @@ services:
     environment:
       # Your https address, when there is a tunnel or proxy in front.
       NUXPILOT_URL: ${NUXPILOT_URL:-}
+      # "off" stops looking for new versions.
+      NUXPILOT_UPDATE_CHECK: ${NUXPILOT_UPDATE_CHECK:-}
     volumes:
       - nuxpilot-data:/data
     cap_drop: [ALL]

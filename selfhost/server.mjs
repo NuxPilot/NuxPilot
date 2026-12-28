@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { startGate } from "./gate.mjs";
 
+// The same address as in scripts/lib/install.mjs.
+const RELEASES = "https://github.com/NuxPilot/NuxPilot/releases/latest/download/latest.json";
 const app = join(dirname(fileURLToPath(import.meta.url)), "app");
 const data = process.env.DATA_DIR || "/data";
 const port = Number(process.env.PORT || 8080);
@@ -58,7 +60,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
       d1Databases: { DB: "nuxpilot-db" },
       ratelimits: Object.fromEntries(webConfig.ratelimits.map((r) => [r.name, { namespace_id: r.namespace_id, simple: r.simple }])),
       serviceBindings: { ENGINE: { name: "nuxpilot-engine", entrypoint: "EngineApi" }, ENGINE_HTTP: "nuxpilot-engine" },
-      bindings: { BETTER_AUTH_SECRET: secrets.BETTER_AUTH_SECRET, SETUP_TOKEN: secrets.SETUP_TOKEN, ...(publicUrl ? { BETTER_AUTH_URL: publicUrl } : {}) },
+      bindings: { BETTER_AUTH_SECRET: secrets.BETTER_AUTH_SECRET, SETUP_TOKEN: secrets.SETUP_TOKEN, ...(publicUrl ? { BETTER_AUTH_URL: publicUrl } : {}), ...(process.env.NUXPILOT_UPDATE_CHECK === "off" ? {} : { UPDATE_MANIFEST_URL: RELEASES }) },
     },
     {
       ...common,

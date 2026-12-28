@@ -1,0 +1,15 @@
+{
+  "version": "0.8.0",
+  "database": {
+    "0000_init.sql": "ca120a2ac66b0f65b16397a9a5a3d0ebf1ef4754b5064f4225b713ac8e2e7d91"
+  },
+  "durableObjects": [
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "Hub",
+        "DiscordLink"
+      ]
+    }
+  ]
+}

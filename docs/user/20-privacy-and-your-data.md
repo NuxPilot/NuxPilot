@@ -57,13 +57,13 @@ Everything in the tables above that says D1, Durable Objects or R2 is then in th
 
 ## The update check
 
-To tell you when a new version is out, NuxPilot fetches a small file from the NuxPilot project at most every 6 hours, when you have the app open. The request includes the version you're running (for example `?v=1.3.0`), so the project can see roughly how many copies of each version are in use.
+To tell you when a new version is out, NuxPilot fetches a small file from the NuxPilot project's page on **GitHub** at most every 6 hours, when you have the app open. The request includes the version you're running (for example `?v=1.3.0`).
 
 - Nothing else is sent: no chats, settings, names, email addresses or account details.
 - No id is sent, so different copies can't be told apart or followed over time.
-- The request comes from Cloudflare's network, not from your own internet connection, so it doesn't reveal your IP address.
+- The request comes from Cloudflare's network, not from your own internet connection, so it doesn't reveal your IP address. In Docker it comes from the computer NuxPilot runs on.
 
-To switch the check off, remove `UPDATE_MANIFEST_URL` from the web Worker's variables (**Workers & Pages → nuxpilot-web → Settings → Variables and Secrets**). You then won't see "Update available" notices.
+To switch the check off, add `"updateCheck": false` to `.nuxpilot/settings.json` and run `pnpm nuxpilot deploy`. In Docker, put `NUXPILOT_UPDATE_CHECK=off` in `.env` and run `docker compose up -d`. You then won't see "Update available" notices.
 
 ## Export your data
 

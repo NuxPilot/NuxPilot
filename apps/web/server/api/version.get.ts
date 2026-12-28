@@ -9,9 +9,9 @@ const CACHE_SECONDS = 6 * 60 * 60;
 /**
  * This instance's version, and whether a newer release is out. The release manifest
  * (`{ "version": "1.1.0", "url": "…", "notes": "…" }`) is read from UPDATE_MANIFEST_URL, at most
- * every 6 hours (Cache API), with this version added as `?v=` so the manifest host can count
- * installs per version; with no URL set, no check is made. Updating is
- * `pnpm nuxpilot update`, which applies database migrations before deploying.
+ * every 6 hours (Cache API), with this version added as `?v=` so a host of our own could count
+ * installs per version; with no URL set, no check is made. The installer sets it to the file each
+ * GitHub release carries. Updating is `pnpm nuxpilot update`.
  */
 export default defineHandler(async (event) => {
   await requireOwner(event);
@@ -25,8 +25,10 @@ export default defineHandler(async (event) => {
     let res = await cache.match(key);
     if (!res) {
       const fresh = await fetch(requestUrl, { signal: AbortSignal.timeout(5000), headers: { accept: "application/json" } });
-      if (!fresh.ok) throw new Error(`manifest ${fresh.status}`);
-      res = new Response(await fresh.text(), { headers: { "content-type": "application/json", "cache-control": `max-age=${CACHE_SECONDS}` } });
+      // Nothing released yet: as good as "you have the latest", and not worth asking again soon.
+      const none = fresh.status === 404;
+      if (!fresh.ok && !none) throw new Error(`manifest ${fresh.status}`);
+      res = new Response(none ? JSON.stringify({ version: current }) : await fresh.text(), { headers: { "content-type": "application/json", "cache-control": `max-age=${CACHE_SECONDS}` } });
       await cache.put(key, res.clone());
     }
     const m = (await res.json()) as UpdateManifest;

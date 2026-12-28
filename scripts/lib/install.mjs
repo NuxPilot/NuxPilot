@@ -1,26 +1,38 @@
 // What `pnpm nuxpilot setup` and `deploy` do. Everything that touches Cloudflare, the disk or the
 // user goes through a context object (realContext), so the tests run without an account.
 //
-// This install's own details live in .nuxpilot/ (gitignored), never in tracked files:
+// An install's own details live in .nuxpilot/ (gitignored), never in tracked files:
 //   settings.json  account, database id, domain, address
 //   secrets.json   the secrets setup made
+//   <name>/        the same two files for a copy made with --name
 // Deploys use configs generated from wrangler.jsonc plus settings.json.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
-const DATABASE = "nuxpilot-db";
-const BUCKET = "nuxpilot-files";
-const ENGINE = "nuxpilot-engine";
-const WEB = "nuxpilot-web";
+export const DEFAULT_NAME = "nuxpilot";
+/** Where "Update available" looks. Each release puts this file there (.github/workflows/release.yml). */
+export const RELEASES = "https://github.com/NuxPilot/NuxPilot/releases/latest/download/latest.json";
+
+/** The name every part of an install starts with. Bucket names are the strictest: a-z, 0-9 and hyphens. */
+export function cleanName(input) {
+  if (input === undefined) return DEFAULT_NAME;
+  if (!/^[a-z][a-z0-9-]{0,38}[a-z0-9]$/.test(input)) {
+    throw new Error(`"${input}" can't be used as a name. Use 2 to 40 small letters, numbers and hyphens, starting with a letter. For example: pilot-test`);
+  }
+  return input;
+}
+
+/** What an install's parts are called on Cloudflare. */
+export const partsOf = (name) => ({ engine: `${name}-engine`, web: `${name}-web`, database: `${name}-db`, bucket: `${name}-files` });
 
 /** The secrets of each Worker. */
 const SECRETS = {
-  [ENGINE]: ["CREDENTIALS_KEY_V1", "SPIKE_SECRET"],
-  [WEB]: ["BETTER_AUTH_SECRET", "SETUP_TOKEN"],
+  engine: ["CREDENTIALS_KEY_V1", "SPIKE_SECRET"],
+  web: ["BETTER_AUTH_SECRET", "SETUP_TOKEN"],
 };
 
 /** The JSON in a command's output, which may have notices around it. */
@@ -47,22 +59,41 @@ export function cleanDomain(input) {
   return domain;
 }
 
-/** The engine's config with this install's database. */
-export function engineConfig(base, settings) {
-  return { ...base, d1_databases: base.d1_databases.map((d) => (d.binding === "DB" ? { ...d, database_id: settings.databaseId } : d)) };
+const withDatabase = (base, settings, name) =>
+  base.d1_databases.map((d) => (d.binding === "DB" ? { ...d, database_name: partsOf(name).database, database_id: settings.databaseId } : d));
+
+/** The engine's config with this install's names and database. */
+export function engineConfig(base, settings, name = DEFAULT_NAME) {
+  const parts = partsOf(name);
+  return {
+    ...base,
+    name: parts.engine,
+    d1_databases: withDatabase(base, settings, name),
+    r2_buckets: base.r2_buckets.map((b) => (b.binding === "FILES" ? { ...b, bucket_name: parts.bucket } : b)),
+    workflows: base.workflows.map((w) => ({ ...w, name: w.name.replace(/^nuxpilot-/, `${name}-`) })),
+  };
 }
 
-/** The web Worker's config (as Nuxt built it) with this install's database and address. */
-export function webConfig(base, settings) {
-  const config = engineConfig(base, settings);
-  const vars = { ...config.vars };
-  if (settings.updateManifestUrl) vars.UPDATE_MANIFEST_URL = settings.updateManifestUrl;
+/** Copies on one account would share a rate limit if they shared its id, so a named copy gets its own. */
+const limiterId = (id, name) => (name === DEFAULT_NAME ? id : String(10_000 + (createHash("sha256").update(`${name}:${id}`).digest().readUInt32BE(0) % 2_000_000_000)));
+
+/** The web Worker's config (as Nuxt built it) with this install's names, database and address. */
+export function webConfig(base, settings, name = DEFAULT_NAME) {
+  const parts = partsOf(name);
+  const config = {
+    ...base,
+    name: parts.web,
+    d1_databases: withDatabase(base, settings, name),
+    services: base.services.map((x) => (x.service === "nuxpilot-engine" ? { ...x, service: parts.engine } : x)),
+    ratelimits: base.ratelimits.map((l) => ({ ...l, namespace_id: limiterId(l.namespace_id, name) })),
+    // "" switches the check off. Leaving the variable out wouldn't: "keep_vars" keeps the old value.
+    vars: { ...base.vars, UPDATE_MANIFEST_URL: settings.updateCheck === false ? "" : (settings.updateManifestUrl ?? RELEASES) },
+  };
   if (settings.domain) {
-    vars.BETTER_AUTH_URL = `https://${settings.domain}`;
+    config.vars.BETTER_AUTH_URL = `https://${settings.domain}`;
     config.routes = [{ pattern: settings.domain, custom_domain: true }];
     config.workers_dev = false;
   }
-  if (Object.keys(vars).length) config.vars = vars;
   return config;
 }
 
@@ -106,7 +137,7 @@ function must(r, what) {
   return r.out;
 }
 
-function ensureDatabase(ctx) {
+function ensureDatabase(ctx, DATABASE) {
   const find = () => parseJson(must(ctx.wrangler(["d1", "list", "--json"]), "Listing databases")).find((d) => d.name === DATABASE)?.uuid;
   const existing = find();
   if (existing) {
@@ -120,7 +151,7 @@ function ensureDatabase(ctx) {
   return id;
 }
 
-function ensureBucket(ctx) {
+function ensureBucket(ctx, BUCKET) {
   const info = ctx.wrangler(["r2", "bucket", "info", BUCKET, "--json"]);
   if (info.code === 0) return ctx.log(`✔ File storage ${BUCKET} is there`);
   if (!/code: 10006|bucket does not exist/i.test(info.out)) {
@@ -160,20 +191,26 @@ export async function setup(ctx) {
   const settings = ctx.read("settings") ?? {};
   settings.accountId = await pickAccount(ctx, accounts, settings.accountId);
   ctx.account(settings.accountId);
-  ctx.log("✔ Signed in to Cloudflare");
+  ctx.log(`✔ Signed in to Cloudflare (${accounts.find((a) => a.id === settings.accountId)?.name ?? settings.accountId})`);
 
-  const live = { [ENGINE]: liveSecrets(ctx, ENGINE), [WEB]: liveSecrets(ctx, WEB) };
+  const parts = partsOf(ctx.name);
+  const live = { engine: liveSecrets(ctx, parts.engine), web: liveSecrets(ctx, parts.web) };
+  // Not made from this folder: say so before putting this folder's code over it.
+  if ((live.engine || live.web) && !settings.databaseId && !ctx.options.yes) {
+    const answer = await ctx.ask(`This Cloudflare account already has a NuxPilot called "${ctx.name}". Its data and secrets stay as they are, and this folder's code replaces the version it runs.\nTo make a separate copy instead, answer n and add --name, such as --name pilot-test.\nUse the existing one? (y/n): `);
+    if (!/^y(es)?$/i.test(answer.trim())) throw new Error("Stopped. Nothing was changed.");
+  }
   const saved = ctx.read("secrets") ?? {};
-  const dataKeyLost = live[ENGINE] && !live[ENGINE].includes("CREDENTIALS_KEY_V1") && !saved.CREDENTIALS_KEY_V1;
+  const dataKeyLost = live.engine && !live.engine.includes("CREDENTIALS_KEY_V1") && !saved.CREDENTIALS_KEY_V1;
   if (dataKeyLost) ctx.log("! The engine has no CREDENTIALS_KEY_V1. A new one is made; enter your API keys and channel tokens again afterwards.");
 
   if (ctx.options.domain !== undefined) settings.domain = cleanDomain(ctx.options.domain);
-  else if (!live[WEB] && settings.domain === undefined && !ctx.options.yes) {
+  else if (!live.web && settings.domain === undefined && !ctx.options.yes) {
     settings.domain = cleanDomain(await ctx.ask("Your own domain, such as pilot.example.com (it must be on this Cloudflare account).\nPress Enter for a free workers.dev address: "));
   }
 
-  settings.databaseId = ensureDatabase(ctx);
-  ensureBucket(ctx);
+  settings.databaseId = ensureDatabase(ctx, parts.database);
+  ensureBucket(ctx, parts.bucket);
   ctx.write("settings", settings);
 
   const { upload, all } = missingSecrets(live, saved, ctx.random);
@@ -184,30 +221,30 @@ export async function setup(ctx) {
   }
 
   const url = await deploy(ctx, upload);
-  if (upload[ENGINE]?.CREDENTIALS_KEY_V1) {
+  if (upload.engine?.CREDENTIALS_KEY_V1) {
     ctx.log(`\nKeep a copy of this key in a password manager. Without it, stored API keys and sign-ins can't be read:\n  CREDENTIALS_KEY_V1 = ${all.CREDENTIALS_KEY_V1}`);
   }
-  if (!live[WEB]) ctx.log(`\nNext: open ${url ?? "the address above"}/setup and create your owner account.\n  Setup token: ${all.SETUP_TOKEN}`);
-  if (Object.keys(upload).length) ctx.log("\nThe secrets are also in .nuxpilot/secrets.json on this computer. Don't share that folder.");
+  if (!live.web) ctx.log(`\nNext: open ${url ?? "the address above"}/setup and create your owner account.\n  Setup token: ${all.SETUP_TOKEN}`);
+  if (Object.keys(upload).length) ctx.log(`\nThe secrets are also in ${ctx.folder}/secrets.json on this computer. Don't share that folder.`);
 }
 
 /** Builds first, so a broken build leaves the running copy alone. Then database, engine, web. */
 export async function deploy(ctx, secrets = {}) {
   const settings = ctx.read("settings");
-  if (!settings?.databaseId) throw new Error("This folder isn't set up yet. Run: pnpm nuxpilot setup\n(It finds an existing NuxPilot on your account and changes none of its secrets.)");
+  if (!settings?.databaseId) throw new Error("This folder isn't set up yet. Run: pnpm nuxpilot setup" + (ctx.name === DEFAULT_NAME ? "" : ` --name ${ctx.name}`) + "\n(It finds an existing NuxPilot on your account and changes none of its secrets.)");
   if (settings.accountId) ctx.account(settings.accountId);
 
   ctx.log("\nBuilding the web app…");
   ctx.build();
-  ctx.writeConfig("engine", engineConfig(ctx.readConfig("engine"), settings));
-  ctx.writeConfig("web", webConfig(ctx.readConfig("web"), settings));
+  ctx.writeConfig("engine", engineConfig(ctx.readConfig("engine"), settings, ctx.name));
+  ctx.writeConfig("web", webConfig(ctx.readConfig("web"), settings, ctx.name));
 
   ctx.log("\nUpdating the database…");
-  must(ctx.wrangler(["d1", "migrations", "apply", DATABASE, "--remote"], { in: "engine", show: true, assumeYes: true }), "Updating the database");
+  must(ctx.wrangler(["d1", "migrations", "apply", partsOf(ctx.name).database, "--remote"], { in: "engine", show: true, assumeYes: true }), "Updating the database");
   ctx.log("\nDeploying the engine…");
-  ctx.deployWorker("engine", secrets[ENGINE]);
+  ctx.deployWorker("engine", secrets.engine);
   ctx.log("\nDeploying the web app…");
-  const url = ctx.deployWorker("web", secrets[WEB]) ?? (settings.domain ? `https://${settings.domain}` : settings.url);
+  const url = ctx.deployWorker("web", secrets.web) ?? (settings.domain ? `https://${settings.domain}` : settings.url);
   if (url) ctx.write("settings", { ...settings, url });
 
   if (url) {
@@ -228,7 +265,9 @@ export function deployedUrl(events) {
 }
 
 export function realContext(root, options) {
-  const dir = join(root, ".nuxpilot");
+  const name = cleanName(options.name);
+  const folder = name === DEFAULT_NAME ? ".nuxpilot" : `.nuxpilot/${name}`;
+  const dir = join(root, folder);
   const engineDir = join(root, "workers/engine");
   const webDir = join(root, "apps/web");
   const place = {
@@ -260,6 +299,8 @@ export function realContext(root, options) {
 
   return {
     options,
+    name,
+    folder,
     wrangler,
     log: (text) => console.log(text),
     random: () => randomBytes(32).toString("base64"),

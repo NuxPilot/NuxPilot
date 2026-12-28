@@ -1,5 +1,7 @@
 # NuxPilot user guide
 
+> **NuxPilot is in beta.** Things may still change or break before version 1.0.0. Download an export (Settings → Backup) before you update.
+
 NuxPilot is a personal AI assistant that runs on your own Cloudflare account. Only you can use it.
 You chat with it in the web app, and it can also answer you on Telegram, Discord, Slack, WhatsApp, Messenger and email.
 It remembers what matters to you, works with your files, runs reminders and scheduled jobs, researches topics in the background, writes its own tools ("skills"), and learns from your feedback.

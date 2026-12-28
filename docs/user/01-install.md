@@ -29,7 +29,7 @@ pnpm nuxpilot setup
 ```
 
 Setup does the rest:
-1. Opens your browser to sign in to Cloudflare. Press **Allow**.
+1. Opens your browser to sign in to Cloudflare. Press **Allow**. It then shows which account it's using.
 2. Asks whether to use your own domain. Press Enter for a free `workers.dev` address.
 3. Creates the database (`nuxpilot-db`) and the file storage (`nuxpilot-files`).
 4. Makes the secrets.
@@ -52,6 +52,20 @@ Setup keeps this install's details in a folder called `.nuxpilot`, inside the Nu
 - `secrets.json`: the secrets it made.
 
 It's never part of the code, so updates don't touch it. Don't share it. If you move to another computer, copy it across, or run `pnpm nuxpilot setup` there: it finds your NuxPilot and links to it.
+
+## A second copy
+
+To try things out beside your own NuxPilot, make a copy with its own name:
+
+```sh
+pnpm nuxpilot setup --name pilot-test
+```
+
+It gets its own Workers (`pilot-test-web` and `pilot-test-engine`), database, file storage, secrets and owner account, on the same Cloudflare account and plan. Nothing is shared with your main one. Its details are in `.nuxpilot/pilot-test`.
+
+Use the same name to deploy or update it: `pnpm nuxpilot deploy --name pilot-test`. Without `--name`, every command works on your main copy. Where these guides say `nuxpilot-web`, `nuxpilot-engine`, `nuxpilot-db` or `nuxpilot-files`, read your copy's name instead of `nuxpilot`.
+
+To remove it, see [Delete everything](20-privacy-and-your-data.md#delete-everything), and take care to pick the parts with the copy's name.
 
 ## Use your own domain later
 

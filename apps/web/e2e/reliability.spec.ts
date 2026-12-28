@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { gotoHydrated } from "./hydrated";
 
@@ -208,4 +208,28 @@ test("backup exports every chat and imports them again", async ({ page }) => {
   await page.locator('input[type="file"]').first().setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: readFileSync(file) });
   await page.getByRole("dialog").getByRole("button", { name: "Import" }).click();
   await expect(page.getByText(/Added 0 projects, 0 chats \(0 messages\)/)).toBeVisible({ timeout: 30_000 });
+});
+
+test("an export larger than one request can hold comes back whole", async ({ page }) => {
+  test.setTimeout(180_000);
+  await gotoHydrated(page, "/settings/backup");
+  const { user } = (await (await page.request.get("/api/me")).json()) as { user: { id: string } };
+  const at = (n: number) => `/agents/hub/${user.id}/files?path=/workspace/big/${n}.bin`;
+  const origin = new URL(page.url()).origin;
+  const size = 20 * 1024 * 1024;
+  for (let n = 0; n < 5; n++) expect((await page.request.put(at(n), { data: Buffer.alloc(size, n + 1), headers: { origin } })).ok()).toBe(true);
+
+  const waiting = page.waitForEvent("download", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Download export" }).click();
+  const file = await (await waiting).path();
+  expect(statSync(file).size).toBeGreaterThan(5 * size);
+
+  expect((await page.request.delete(at(3), { headers: { origin } })).ok()).toBe(true);
+  await page.locator('input[type="file"]').first().setInputFiles(file);
+  await page.getByRole("dialog").getByRole("button", { name: "Import" }).click();
+  await expect(page.getByText(/Added 0 projects, 0 chats \(0 messages\), 1 files/)).toBeVisible({ timeout: 90_000 });
+  const back = await (await page.request.get(at(3))).body();
+  expect([back.byteLength, back[0], back.at(-1)]).toEqual([size, 4, 4]);
+
+  await page.request.delete(`/agents/hub/${user.id}/files?path=/workspace/big`, { headers: { origin } });
 });

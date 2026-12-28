@@ -1,4 +1,5 @@
-import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
+import type { DirectVendor, ModelProvider, ModelRole } from "@nuxpilot/db/schema";
+import { strFromU8, strToU8, unzipSync, Zip, ZipDeflate, ZipPassThrough } from "fflate";
 
 /**
  * The export bundle: one zip with everything that makes the assistant "yours", and nothing
@@ -7,6 +8,7 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
  *
  *   manifest.json            format, version, when, counts
  *   README.md                what is in it and what is not
+ *   data/preferences.json    the settings the owner chose (name, timezone, tools, limits, models)
  *   data/*.json              settings, memory, rules, tasks, skills (all versions), MCP list, channels
  *   chats/<id>.json          chat metadata and its messages (Think UIMessages)
  *   chats/<id>.md            readable transcript
@@ -19,8 +21,10 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 
 export const BUNDLE_FORMAT = "nuxpilot-export";
 export const BUNDLE_VERSION = 1;
-/** A personal export should be far smaller; past this the hub refuses rather than run out of memory. */
+/** One import request, and one project zip: both are held in memory. The Backup page splits a larger export. */
 export const MAX_BUNDLE_BYTES = 80 * 1024 * 1024;
+/** Files and images of one export. It is streamed, so this is what a browser can still open to import it. */
+export const MAX_EXPORT_BYTES = 1536 * 1024 * 1024;
 
 export interface ChatExport {
   id: string;
@@ -42,14 +46,30 @@ export interface ProjectExport {
   createdAt: number;
 }
 
+export interface PreferencesExport {
+  assistantName?: string;
+  timezone?: string;
+  browserSites?: unknown;
+  toolRules?: Record<string, "ask" | "deny">;
+  budget?: { dailyUsd: number | null; monthlyUsd: number | null; hardStop: boolean };
+  noticePreference?: string;
+  voice?: { mode: string; voice: string };
+  /** Which model does what. Never a key. */
+  models: { role: ModelRole; provider: ModelProvider; model: string; vendor: DirectVendor | null; maxOutputTokens: number | null; inputUsdPerMtok: number | null; outputUsdPerMtok: number | null }[];
+}
+
 export interface Bundle {
   manifest: {
     format: typeof BUNDLE_FORMAT;
     version: number;
     exportedAt: string;
     counts: Record<string, number>;
+    /** Files that were listed but whose contents couldn't be read. */
+    missing?: string[];
   };
   settings: Record<string, string>;
+  /** Missing from exports made before 0.8.0. */
+  preferences?: PreferencesExport;
   memoryBlocks: { label: string; content: string }[];
   rules: { text: string; active: boolean; provenance: unknown; createdAt: number }[];
   tasks: Record<string, unknown>[];
@@ -69,7 +89,7 @@ const json = (v: unknown) => strToU8(JSON.stringify(v, null, 2));
 const README = `# Assistant export
 
 Everything your assistant knows and has made, as of the date in manifest.json:
-memory and custom instructions, learned rules, scheduled tasks, skills (every version),
+settings, memory and custom instructions, learned rules, scheduled tasks, skills (every version),
 projects, chats (with the images attached in them), and the shared workspace files.
 
 Import it from Settings → Backup on any instance (yours, or a new one). Import merges:
@@ -81,7 +101,7 @@ connectors listed in data/channels.json and data/mcp-servers.json.
 `;
 
 /** Plain text of a UIMessage's text parts, for the readable transcripts. */
-function messageText(m: unknown): string {
+export function messageText(m: unknown): string {
   const parts = ((m as { parts?: { type: string; text?: string }[] }).parts ?? []) as { type: string; text?: string }[];
   return parts.filter((p) => p.type === "text").map((p) => p.text ?? "").join("").trim();
 }
@@ -100,11 +120,12 @@ export function transcript(chat: ChatExport): string {
 /** A path inside the zip for a workspace file ("/workspace/a/b.txt" → "files/workspace/a/b.txt"). */
 const filePath = (p: string) => `files/${p.replace(/^\/+/, "")}`;
 
-export function buildZip(b: Bundle): Uint8Array {
-  const z: Zippable = {
-    "manifest.json": json(b.manifest),
+/** Everything but the files, images and manifest: small enough to have in memory at once. */
+function documents(b: Bundle): Record<string, Uint8Array> {
+  const z: Record<string, Uint8Array> = {
     "README.md": strToU8(README),
     "data/settings.json": json(b.settings),
+    ...(b.preferences ? { "data/preferences.json": json(b.preferences) } : {}),
     "data/memory.json": json(b.memoryBlocks),
     "data/rules.json": json(b.rules),
     "data/tasks.json": json(b.tasks),
@@ -125,11 +146,79 @@ export function buildZip(b: Bundle): Uint8Array {
     if (typeof v.skill_md === "string") z[`skills/${draft.name}/SKILL.md`] = strToU8(v.skill_md);
     for (const f of [...draft.scripts, ...draft.references]) z[`skills/${draft.name}/${f.path}`] = strToU8(f.content);
   }
-  for (const f of b.files) z[filePath(f.path)] = [f.bytes, { level: 0 }];
-  const images = b.chatImages ?? [];
-  if (images.length) z["data/chat-images.json"] = json(images.map((i) => ({ key: i.key, type: i.type })));
-  for (const i of images) z[`chat-images/${i.key}`] = [i.bytes, { level: 0 }];
-  return zipSync(z, { level: 6 });
+  return z;
+}
+
+/** A file of the export, read only when its turn comes. Null: its contents are gone. */
+export type Lazy<T> = Omit<T, "bytes"> & { read(): Promise<Uint8Array | null> };
+export interface LazyFiles {
+  files: Lazy<Bundle["files"][number]>[];
+  chatImages: Lazy<NonNullable<Bundle["chatImages"]>[number]>[];
+}
+
+/**
+ * The zip as a stream, holding one file at a time: a workspace can be larger than the engine's
+ * memory. The manifest goes last, when it's known what could be read.
+ */
+export function zipStream(b: Bundle, lazy: LazyFiles): ReadableStream<Uint8Array> {
+  async function* entries(): AsyncGenerator<[path: string, bytes: Uint8Array, store?: boolean]> {
+    yield* Object.entries(documents(b));
+    const missing: string[] = [];
+    let files = 0;
+    for (const f of lazy.files) {
+      const bytes = await f.read();
+      if (!bytes) missing.push(f.path);
+      else {
+        files++;
+        yield [filePath(f.path), bytes, true];
+      }
+    }
+    const images: { key: string; type: string }[] = [];
+    for (const i of lazy.chatImages) {
+      const bytes = await i.read();
+      if (!bytes) continue; // deleted with its chat, or never stored
+      images.push({ key: i.key, type: i.type });
+      yield [`chat-images/${i.key}`, bytes, true];
+    }
+    if (images.length) yield ["data/chat-images.json", json(images)];
+    const counts = { ...b.manifest.counts, files, chatImages: images.length };
+    yield ["manifest.json", json({ ...b.manifest, counts, ...(missing.length ? { missing } : {}) })];
+  }
+
+  const source = entries();
+  let out: ReadableStreamDefaultController<Uint8Array>;
+  const zip = new Zip((err, chunk, final) => {
+    if (err) throw err;
+    if (chunk.length) out.enqueue(chunk);
+    if (final) out.close();
+  });
+  return new ReadableStream<Uint8Array>(
+    {
+      start: (controller) => void (out = controller),
+      async pull() {
+        const next = await source.next();
+        if (next.done) return zip.end();
+        const [path, bytes, store] = next.value;
+        const entry = store ? new ZipPassThrough(path) : new ZipDeflate(path, { level: 6 });
+        zip.add(entry);
+        entry.push(bytes, true);
+      },
+      async cancel() {
+        zip.terminate();
+        await source.return(undefined);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+/** The whole zip at once, from a bundle that is already in memory. */
+export async function buildZip(b: Bundle): Promise<Uint8Array> {
+  const lazy: LazyFiles = {
+    files: b.files.map((f) => ({ path: f.path, read: async () => f.bytes })),
+    chatImages: (b.chatImages ?? []).map((i) => ({ key: i.key, type: i.type, read: async () => i.bytes })),
+  };
+  return new Uint8Array(await new Response(zipStream(b, lazy)).arrayBuffer());
 }
 
 const read = <T>(files: Record<string, Uint8Array>, path: string, fallback: T): T => {
@@ -158,6 +247,7 @@ export function readZip(bytes: Uint8Array): Bundle {
   return {
     manifest,
     settings: read(files, "data/settings.json", {}),
+    preferences: read(files, "data/preferences.json", undefined),
     memoryBlocks: read(files, "data/memory.json", []),
     rules: read(files, "data/rules.json", []),
     tasks: read(files, "data/tasks.json", []),

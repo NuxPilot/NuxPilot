@@ -14,6 +14,8 @@ export type OpenedFile =
 
 /** What an import did, for the Backup page. */
 export interface ImportReport {
+  /** Settings that came in, such as "timezone". */
+  settings: string[];
   chats: number;
   messages: number;
   projects: number;

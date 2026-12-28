@@ -1,0 +1,35 @@
+# A pushed tag such as v0.9.0 becomes a GitHub release. See docs/RELEASING.md.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: CI passed on this commit
+        run: |
+          result=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion')
+          test "$result" = success || { echo "::error::CI hasn't passed on this commit (it says: ${result:-nothing yet}). Wait for it, then re-run this job."; exit 1; }
+      - run: node scripts/release.mjs check "$GITHUB_REF_NAME"
+      # Not marked as a pre-release on GitHub: those are left out of releases/latest, where "Update
+      # available" looks.
+      - run: |
+          title="NuxPilot ${GITHUB_REF_NAME#v}"
+          case "$GITHUB_REF_NAME" in v0.*) title="$title (beta)" ;; esac
+          gh release create "$GITHUB_REF_NAME" release/latest.json --verify-tag --title "$title" --notes-file release/notes.md
