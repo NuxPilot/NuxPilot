@@ -9,3 +9,7 @@ The assistant is called **Pilot** until you rename it (Settings → Personalise)
 - **Or run it in Docker** (beta, with your own AI key): `docker compose up -d --build`. [Guide and what's different](docs/user/22-docker.md).
 - **User guide: [docs/user](docs/user/README.md)** (installing, setting up channels, and every feature).
 - Developer docs: [build plan](docs/PLAN.md), [testing](docs/TESTING.md), and one file per phase in [docs](docs).
+
+## Licence
+
+[MIT](LICENSE)
