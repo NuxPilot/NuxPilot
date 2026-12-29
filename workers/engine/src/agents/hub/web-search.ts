@@ -1,9 +1,9 @@
-import { needsRotation, open, type Sealed, seal } from "@nuxpilot/crypto";
 import { createAIWebSearch, type WebSearchResponse } from "agents/websearch";
-import { Firecrawl, type SecretStore } from "../../web-search/firecrawl";
+import { Firecrawl } from "../../web-search/firecrawl";
 import { FreeSearch } from "../../web-search/free";
 import { failed, type Ladder, type LevelState, type LevelStates, NEW_LEVEL, type PaidLevel, resting, searchLevels, type SearchLevel, worked } from "../../web-search/levels";
 import { whyFailed } from "../../web-search/tool";
+import { sealedStore } from "./sealed-store";
 import { HubService } from "./service";
 
 /** Which levels work, in the hub's settings. Never exported, and holds no secrets. */
@@ -26,31 +26,7 @@ export class WebSearches extends HubService {
   #firecrawl?: Firecrawl;
 
   get firecrawl(): Firecrawl {
-    return (this.#firecrawl ??= new Firecrawl(this.#secrets(), (url, init) => this.hub.searchFetch(url, init)));
-  }
-
-  /** The Firecrawl connection, sealed in the hub's own storage. Exports don't read it. */
-  #secrets(): SecretStore {
-    const id = (key: string) => `firecrawl/${key}`;
-    const aad = (key: string) => `${this.hub.name}:${id(key)}`;
-    const put = async (key: string, value: unknown) => this.ctx.storage.put(id(key), await seal(this.env, JSON.stringify(value), aad(key)));
-    return {
-      put,
-      get: async <T>(key: string) => {
-        const sealed = await this.ctx.storage.get<Sealed>(id(key));
-        if (!sealed) return undefined;
-        try {
-          const value = JSON.parse(await open(this.env, sealed, aad(key))) as T;
-          if (needsRotation(this.env, sealed)) await put(key, value);
-          return value;
-        } catch (err) {
-          // A lost or changed key: the owner connects again.
-          console.error("[search] cannot open the Firecrawl connection", String(err));
-          return undefined;
-        }
-      },
-      delete: async (key) => void (await this.ctx.storage.delete(id(key))),
-    };
+    return (this.#firecrawl ??= new Firecrawl(sealedStore(this.ctx, this.env, this.hub.name, "firecrawl"), (url, init) => this.hub.searchFetch(url, init)));
   }
 
   #states(): LevelStates {

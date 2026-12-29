@@ -5,6 +5,7 @@ import type { ModelProfileView as Profile } from "~/utils/model-profile";
 definePageMeta({ title: "Model settings" });
 
 const assistant = useAssistantName();
+const { me } = useMe();
 
 const { data: catalog } = await useFetch<{ workersAi: { id: string; name: string; description: string }[]; cloudflare: boolean }>("/api/settings/models/catalog", {
   server: false,
@@ -84,6 +85,7 @@ const tabs = computed(() =>
   <UTabs v-model="tab" :items="tabs" :content="false" variant="link" class="hidden md:flex mb-4" />
   <ModelRoleForm
     :key="current.value"
+    :user-id="me?.user?.id ?? ''"
     :role="current.value"
     :description="current.description"
     :optional="current.optional"

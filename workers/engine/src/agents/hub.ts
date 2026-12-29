@@ -20,7 +20,9 @@ import { LearningStore, type ProposalView, type RuleView, type RunView } from ".
 import { type ApprovalPolicy, connectorError, contentToText, type McpCallResult, type McpHost, type McpToolDescriptor } from "../mcp";
 import { checkKeyHeader, ConnectorAuthProvider, SealedOAuthStorage, sendKeyHeaders, withoutBearer } from "../mcp-sealed-storage";
 import type { WebSearchResponse } from "agents/websearch";
+import { ChatGptSignIn, type ChatGptStatus } from "../models/chatgpt-signin";
 import { defaultProfile, resolveModel } from "../models/registry";
+import type { VendorModel } from "../models/vendor-models";
 import type { Bundle } from "../portability/bundle";
 import type { ForeignFile } from "../portability/foreign";
 import { projectContext, ProjectStore, type ProjectSummary } from "../projects";
@@ -52,6 +54,7 @@ import { MessengerMounts } from "./hub/messenger-mounts";
 import { type NoticeOptions, OwnerNotices } from "./hub/owner-notices";
 import { PushNotices } from "./hub/push-notices";
 import { Reflection } from "./hub/reflection";
+import { sealedStore } from "./hub/sealed-store";
 import { WebSearches, type WebSearchStatus } from "./hub/web-search";
 import { ResearchRuns } from "./hub/research-runs";
 import { ChatShares } from "./hub/shares";
@@ -688,6 +691,45 @@ export class Hub extends Think<Env, HubState> implements McpHost {
   @callable()
   async disconnectFirecrawl(): Promise<boolean> {
     return this.webSearches.disconnectFirecrawl();
+  }
+
+  // ---- The owner's ChatGPT plan ---------------------------------------------------------------
+
+  /** Asks OpenAI. Tests swap this for a fake. */
+  chatGptFetch: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init);
+  #chatGpt?: ChatGptSignIn;
+  get chatGpt(): ChatGptSignIn {
+    return (this.#chatGpt ??= new ChatGptSignIn(sealedStore(this.ctx, this.env, this.name, "chatgpt"), (url, init) => this.chatGptFetch(url, init)));
+  }
+
+  /** RPC for the engine's own models only. Not callable: a browser never gets the token. */
+  async chatGptAccess(refused?: string): Promise<string> {
+    return this.chatGpt.access(refused);
+  }
+
+  @callable()
+  async chatGptStatus(): Promise<ChatGptStatus> {
+    return this.chatGpt.status();
+  }
+
+  @callable()
+  async connectChatGpt(other = false): Promise<string> {
+    return this.chatGpt.start(other === true);
+  }
+
+  @callable()
+  async finishChatGpt(address: string): Promise<ChatGptStatus> {
+    return this.chatGpt.finish(String(address));
+  }
+
+  @callable()
+  async chatGptModels(): Promise<VendorModel[]> {
+    return this.chatGpt.models();
+  }
+
+  @callable()
+  async disconnectChatGpt(): Promise<boolean> {
+    return this.chatGpt.disconnect();
   }
 
   // ---- Connectors (MCP) ------------------------------------------------------------------------

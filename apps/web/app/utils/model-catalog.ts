@@ -7,7 +7,7 @@ import type { ModelProfileView } from "./model-profile";
  */
 export type Vendor = NonNullable<ModelProfileView["vendor"]>;
 export type Maker = "cloudflare" | Vendor | "other";
-export type Route = "direct_byok" | "gateway_catalog" | "gateway_byok";
+export type Route = "direct_byok" | "gateway_catalog" | "gateway_byok" | "chatgpt_plan";
 
 /** USD per million tokens. */
 export interface Price { input: number; output: number }
@@ -84,7 +84,8 @@ const ownId = (vendor: Vendor, id: string) => {
 
 /** Known price of a model, to fill the price boxes. A dated id counts as its model. Null = unknown. */
 export function knownPrice(maker: Maker, route: Route, id: string): Price | null {
-  if (maker === "cloudflare" || maker === "other") return null;
+  // A ChatGPT plan is a monthly price: its use costs nothing extra.
+  if (maker === "cloudflare" || maker === "other" || route === "chatgpt_plan") return null;
   const list = makerInfo(maker).gateway;
   if (route !== "direct_byok") return list.find((m) => m.id === id)?.price ?? null;
   if (maker === "deepseek") return DEEPSEEK[id] ?? null;
@@ -96,6 +97,7 @@ export function knownPrice(maker: Maker, route: Route, id: string): Price | null
 export function describeProfile(p: Pick<ModelProfileView, "provider" | "vendor" | "model">): { maker: Maker; route: Route } {
   if (p.provider === "workers_ai") return { maker: "cloudflare", route: "direct_byok" };
   if (p.provider === "direct_byok") return { maker: p.vendor ?? "anthropic", route: "direct_byok" };
+  if (p.provider === "chatgpt_plan") return { maker: "openai", route: "chatgpt_plan" };
   const prefix = p.model.split("/")[0];
   const known = MAKERS.find((m) => m.value === prefix && m.gateway.length);
   return { maker: known?.value ?? "other", route: p.provider };
@@ -105,6 +107,7 @@ export function describeProfile(p: Pick<ModelProfileView, "provider" | "vendor" 
 export function providerLabel(provider: string, vendor: Vendor | null | undefined, model: string): string {
   if (provider === "workers_ai") return "Cloudflare Workers AI";
   if (provider === "direct_byok") return `${makerInfo(vendor ?? "anthropic").label} (your key)`;
+  if (provider === "chatgpt_plan") return "OpenAI (your ChatGPT plan)";
   const { maker } = describeProfile({ provider: provider as Route, vendor: vendor ?? null, model });
   const who = maker === "other" ? "AI Gateway" : `${makerInfo(maker).label} through AI Gateway`;
   return provider === "gateway_byok" ? `${who} (your key)` : who;

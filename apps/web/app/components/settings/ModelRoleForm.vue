@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { contextLabel, describeProfile, knownPrice, type Maker, makerInfo, MAKERS, providerLabel, type Route } from "~/utils/model-catalog";
+import ChatGptPlan from "~/components/settings/ChatGptPlan.client.vue";
 import type { ModelProfileView as Profile } from "~/utils/model-profile";
 
 interface TestResult { ok: boolean; provider: string; model: string; ms: number; text?: string; error?: string }
@@ -8,6 +9,7 @@ interface AvailableModel { id: string; name: string; context?: number; images?: 
 const dialogs = useDialogs();
 
 const props = defineProps<{
+  userId: string;
   role: string;
   /** What this role is for, shown above the form. */
   description: string;
@@ -53,11 +55,15 @@ const manual = ref(false);
 const info = computed(() => makerInfo(form.maker));
 const direct = computed(() => form.maker !== "cloudflare" && form.route === "direct_byok");
 
+/** Paid by the owner's ChatGPT subscription. */
+const plan = computed(() => form.maker === "openai" && form.route === "chatgpt_plan");
+
 const makers = computed(() => (props.cloudflare ? MAKERS : MAKERS.filter((m) => m.value !== "cloudflare" && m.value !== "other")));
 const routes = computed(() => [
   ...(form.maker === "other"
     ? []
     : [{ value: "direct_byok", label: `My own ${info.value.label} key`, description: `You pay ${info.value.label}. The key is encrypted and kept in NuxPilot.` }]),
+  ...(form.maker === "openai" ? [{ value: "chatgpt_plan", label: "My ChatGPT plan", description: "Uses the allowance of your ChatGPT subscription. No API key needed." }] : []),
   ...(props.cloudflare ? [
     { value: "gateway_catalog", label: "Cloudflare credits", description: "No other account needed. Buy credits in the Cloudflare dashboard: AI → AI Gateway → Credits." },
     { value: "gateway_byok", label: "A key I stored in Cloudflare", description: "For a key you added in the Cloudflare dashboard: AI → AI Gateway → Provider keys." },
@@ -75,15 +81,27 @@ const available = ref<AvailableModel[]>([]);
 const loadingModels = ref(false);
 const listError = ref("");
 let request = 0;
+/** Gets the ChatGPT plan's models. Null until one is connected. */
+let listPlan: (() => Promise<AvailableModel[]>) | null = null;
+function planChanged(list: typeof listPlan) {
+  listPlan = list;
+  void loadModels();
+}
 
 async function loadModels() {
   const mine = ++request;
   available.value = [];
   listError.value = "";
   loadingModels.value = false;
-  if (!direct.value || (!form.apiKey.trim() && !savedKey.value)) return;
+  const list = plan.value ? listPlan : null;
+  if (!list && (!direct.value || (!form.apiKey.trim() && !savedKey.value))) return;
   loadingModels.value = true;
   try {
+    if (list) {
+      const models = await list();
+      if (mine === request) available.value = models;
+      return;
+    }
     const { models } = await $fetch<{ models: AvailableModel[] }>("/api/settings/models/available", {
       method: "POST",
       body: { role: props.role, vendor: form.maker, apiKey: form.apiKey.trim() || null },
@@ -111,7 +129,7 @@ onBeforeUnmount(() => {
 const items = computed(() => {
   let list: { label: string; value: string; description?: string }[];
   if (form.maker === "cloudflare") list = props.workersAiItems;
-  else if (!direct.value) list = info.value.gateway.map((m) => ({ label: m.name, value: m.id, description: m.id }));
+  else if (!direct.value && !plan.value) list = info.value.gateway.map((m) => ({ label: m.name, value: m.id, description: m.id }));
   else {
     list = available.value
       .filter((m) => props.role !== "vision" || m.images !== false)
@@ -128,7 +146,7 @@ const items = computed(() => {
   // The current model stays visible even when the list doesn't have it.
   return form.model && !list.some((i) => i.value === form.model) ? [{ label: form.model, value: form.model }, ...list] : list;
 });
-const canPick = computed(() => form.maker !== "other" && (direct.value ? available.value.length > 0 : items.value.length > 0));
+const canPick = computed(() => form.maker !== "other" && (direct.value || plan.value ? available.value.length > 0 : items.value.length > 0));
 const typeId = computed(() => manual.value || form.maker === "other" || (form.maker === "cloudflare" && !props.workersAiItems.length));
 const blind = computed(() => props.role === "chat" && available.value.find((m) => m.id === form.model)?.images === false);
 
@@ -144,6 +162,7 @@ function pickModel(id: string) {
 
 /** Another maker or way to pay: a different set of models, so start that part again. */
 function sourceChanged() {
+  if (form.route !== "chatgpt_plan") listPlan = null;
   if (form.maker === "other" && form.route === "direct_byok") form.route = "gateway_catalog";
   const p = saved.value;
   const s = p && describeProfile(p);
@@ -195,6 +214,7 @@ watch(
 watch(() => props.cloudflare, onlyWhatWorks);
 
 const priceNote = computed(() => {
+  if (plan.value) return "Your ChatGPT subscription covers it, so it doesn't count towards your spending cap.";
   if (form.maker === "cloudflare") return "Prices come from Cloudflare automatically.";
   const { inputUsdPerMtok: i, outputUsdPerMtok: o } = form;
   if (numOrNull(i) == null && numOrNull(o) == null) return "No price set, so the spending cap can't count this model. Add one under Advanced.";
@@ -218,7 +238,7 @@ async function saveModel() {
         vendor: direct.value ? form.maker : null,
         byokAlias: form.maker !== "cloudflare" && form.route === "gateway_byok" ? form.byokAlias : null,
         apiKey: direct.value && form.apiKey ? form.apiKey : null,
-        maxOutputTokens: numOrNull(form.maxOutputTokens),
+        maxOutputTokens: plan.value ? null : numOrNull(form.maxOutputTokens),
         inputUsdPerMtok: numOrNull(form.inputUsdPerMtok),
         outputUsdPerMtok: numOrNull(form.outputUsdPerMtok),
       },
@@ -296,6 +316,7 @@ async function runTest() {
         @update:model-value="(v: unknown) => pickRoute(v as Route)"
       />
 
+      <ChatGptPlan v-if="plan" :user-id="userId" @change="planChanged" />
       <UFormField v-if="direct" label="API key" :required="!savedKey">
         <UInput
           v-model="form.apiKey"
@@ -320,7 +341,7 @@ async function runTest() {
           <UInput
             v-if="typeId"
             :model-value="form.model"
-            :placeholder="form.maker === 'cloudflare' ? '@cf/…' : direct ? 'The model id' : 'maker/model'"
+            :placeholder="form.maker === 'cloudflare' ? '@cf/…' : direct || plan ? 'The model id' : 'maker/model'"
             class="w-full"
             aria-label="Model id"
             @update:model-value="(v: unknown) => pickModel(String(v ?? '').trim())"
@@ -332,7 +353,7 @@ async function runTest() {
             value-key="value"
             :loading="loadingModels"
             :disabled="!canPick"
-            :placeholder="loadingModels ? 'Loading the models your key can use…' : canPick ? 'Choose a model…' : 'Paste your key to see its models'"
+            :placeholder="loadingModels ? 'Loading the models your key can use…' : canPick ? 'Choose a model…' : plan ? 'Connect ChatGPT to see its models' : 'Paste your key to see its models'"
             :search-input="{ placeholder: 'Search models…' }"
             :filter-fields="['label', 'value', 'description']"
             class="w-full"
@@ -354,7 +375,7 @@ async function runTest() {
         </div>
       </UFormField>
 
-      <UCollapsible>
+      <UCollapsible v-if="!plan">
         <UButton label="Advanced" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down" class="-ms-2.5" />
         <template #content>
           <div class="grid sm:grid-cols-3 gap-4 pt-3">

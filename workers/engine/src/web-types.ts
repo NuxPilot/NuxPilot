@@ -8,6 +8,7 @@ import type { Hub } from "./agents/hub";
 export type { ShareView } from "@nuxpilot/db";
 export type { Hub } from "./agents/hub";
 export type { ChannelsOverview, ChatSummary, HubState, McpServerView, PushDevice } from "./agents/hub/types";
+export type { ChatGptStatus } from "./models/chatgpt-signin";
 export type { WebSearchStatus } from "./agents/hub/web-search";
 export type { BrowserSites } from "./browser-sites";
 export type { DocFormat as ExportFormat } from "./export/documents";

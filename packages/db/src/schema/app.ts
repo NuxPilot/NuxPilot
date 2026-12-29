@@ -22,7 +22,7 @@ export const settings = sqliteTable("settings", {
 export const MODEL_ROLES = ["chat", "background", "reflection", "coding", "chat_fallback", "background_fallback", "vision"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
-export const MODEL_PROVIDERS = ["workers_ai", "gateway_catalog", "gateway_byok", "direct_byok"] as const;
+export const MODEL_PROVIDERS = ["workers_ai", "gateway_catalog", "gateway_byok", "direct_byok", "chatgpt_plan"] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
 export const DIRECT_VENDORS = ["deepseek", "anthropic", "openai", "google"] as const;

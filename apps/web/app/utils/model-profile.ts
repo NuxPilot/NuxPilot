@@ -2,7 +2,7 @@
 export interface ModelProfileView {
   id: string;
   role: string;
-  provider: "workers_ai" | "gateway_catalog" | "gateway_byok" | "direct_byok";
+  provider: "workers_ai" | "gateway_catalog" | "gateway_byok" | "direct_byok" | "chatgpt_plan";
   model: string;
   vendor: "deepseek" | "anthropic" | "openai" | "google" | null;
   byokAlias: string | null;

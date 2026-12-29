@@ -6,6 +6,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { DirectVendor, ModelProvider, ModelRole } from "@nuxpilot/db/schema";
 import { defaultSettingsMiddleware, type LanguageModel, wrapLanguageModel } from "ai";
 import { createAI } from "agents/models/ai-sdk";
+import { chatGptModel } from "./chatgpt";
 import { fakeModel } from "./fake";
 
 export type { ModelProvider, ModelRole };
@@ -40,6 +41,15 @@ export function defaultProfile(env: Env): ModelProfile {
 export function resolveModel(env: Env, profile: ModelProfile, metadata: Record<string, string> = {}): LanguageModel {
   // End-to-end tests only: `wrangler dev --var FAKE_MODEL:1` (never in wrangler.jsonc). See fake.ts.
   if (isFakeModel(env)) return fakeModel(metadata.agent);
+  if (profile.provider === "chatgpt_plan") {
+    const owner = metadata.user;
+    if (!owner) throw new Error("A ChatGPT plan model needs to know whose plan it is");
+    return chatGptModel(profile.model, async (refused) => {
+      // Loaded here: "agents" only runs inside a Worker, and this file is also read by plain unit tests.
+      const { getAgentByName } = await import("agents");
+      return (await getAgentByName(env.Hub, owner)).chatGptAccess(refused);
+    });
+  }
   // Self-hosted (selfhost/): no Workers AI and no AI Gateway, so only the owner's own keys work.
   if (!env.AI && profile.provider !== "direct_byok") {
     return noCloudflareModel(profile.model);
@@ -74,7 +84,7 @@ export function resolveModel(env: Env, profile: ModelProfile, metadata: Record<s
  */
 function noCloudflareModel(modelId: string): LanguageModel {
   const fail = async (): Promise<never> => {
-    throw new Error("This NuxPilot runs without Cloudflare's models. Add an API key from DeepSeek, Anthropic, OpenAI or Google in Settings → Model.");
+    throw new Error("This NuxPilot runs without Cloudflare's models. Add an API key from DeepSeek, Anthropic, OpenAI or Google, or connect your ChatGPT plan, in Settings → Model.");
   };
   return { specificationVersion: "v4", provider: "none", modelId, supportedUrls: {}, doGenerate: fail, doStream: fail };
 }
