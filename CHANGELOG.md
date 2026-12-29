@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.10.1 (2026-12-29)
+
 **Changed**
 - New installs, and updates with Docker, now get the latest release instead of the newest code. The [install](docs/user/01-install.md) and [Docker](docs/user/22-docker.md) guides have the new command.
 
