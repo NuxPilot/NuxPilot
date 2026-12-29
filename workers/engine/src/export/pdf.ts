@@ -36,7 +36,7 @@ async function print(browser: Browser, html: string, title: string): Promise<Uin
         displayHeaderFooter: true,
         headerTemplate: "<span></span>",
         // Page numbers bottom right; the title bottom left.
-        footerTemplate: `<div style="font-size:8px;color:#8c959f;width:100%;padding:0 16mm;display:flex;justify-content:space-between"><span>${title
+        footerTemplate: `<div style="font-size:8px;color:#6a8097;width:100%;padding:0 16mm;display:flex;justify-content:space-between"><span>${title
           .replace(/[<>&"]/g, "")
           .slice(0, 100)}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
       },

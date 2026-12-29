@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * The NuxPilot mark. A placeholder until the real logo exists: swap public/logo.svg (also the
- * favicon) and nothing else needs to change. Decorative: the product name always sits beside it.
+ * The NuxPilot icon tile, for small spots beside the assistant's name. Decorative: a name always
+ * sits next to it. Where the product introduces itself, use AppWordmark.
  */
 withDefaults(defineProps<{ size?: number }>(), { size: 24 });
 </script>
 
 <template>
-  <img src="/logo.svg" :width="size" :height="size" alt="" aria-hidden="true" class="shrink-0 rounded-md">
+  <img src="/icon.svg" :width="size" :height="size" alt="" aria-hidden="true" class="shrink-0">
 </template>

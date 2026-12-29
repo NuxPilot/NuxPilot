@@ -22,8 +22,7 @@ const started = computed(() => (chat.value ? longDate(chat.value.startedAt) : ""
   <div class="min-h-dvh bg-(--ui-bg)">
     <header class="border-b border-(--ui-border) bg-(--ui-bg-muted)">
       <div class="max-w-3xl mx-auto px-4 py-3 flex items-center gap-2">
-        <AppLogo :size="22" />
-        <span class="font-semibold">{{ PRODUCT_NAME }}</span>
+        <AppWordmark :height="24" />
         <span class="text-sm text-muted ml-auto">Shared chat · read only</span>
       </div>
     </header>

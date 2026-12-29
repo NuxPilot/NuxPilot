@@ -6,13 +6,14 @@ useHead({
   titleTemplate: (title) => (title ? `${title} · ${PRODUCT_NAME}` : PRODUCT_NAME),
   title: () => (route.meta.title as string | undefined) ?? "",
   link: [
-    { rel: "icon", type: "image/svg+xml", href: "/logo.svg" },
+    { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+    { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
     // Installable app (PWA): manifest, home-screen icon on iPhone and iPad.
     { rel: "manifest", href: "/manifest.webmanifest" },
     { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
   ],
   meta: [
-    { name: "theme-color", content: "#4f46e5" },
+    { name: "theme-color", content: "#0b66c3" },
     { name: "apple-mobile-web-app-capable", content: "yes" },
     { name: "apple-mobile-web-app-title", content: PRODUCT_NAME },
   ],

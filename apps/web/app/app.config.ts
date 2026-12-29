@@ -1,6 +1,7 @@
 export default defineAppConfig({
   ui: {
-    colors: { primary: "indigo", neutral: "zinc" },
+    // The brand scales, defined in assets/css/main.css.
+    colors: { primary: "sky-brand", neutral: "ink" },
     // Cards shrink to the screen: wide content wraps or scrolls in its own box, not the whole page.
     pageCard: { slots: { container: "min-w-0", wrapper: "min-w-0", body: "max-w-full" } },
     // Errors can hold long addresses.

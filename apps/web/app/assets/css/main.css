@@ -1,10 +1,54 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/dm-sans/wght-italic.css";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * The NuxPilot brand, as on nuxpilot.dev. Sky blue is for links, buttons and anything active
+ * (500 on light backgrounds, 400 on dark). Ground amber is for fills only, never text: it is too
+ * pale to read on white. Greys are tinted with the brand's ink (light text) and night (dark page).
+ */
+@theme static {
+  --color-sky-brand-50: #eff6fd;
+  --color-sky-brand-100: #d9ebfd;
+  --color-sky-brand-200: #bcdefe;
+  --color-sky-brand-300: #97cbff;
+  --color-sky-brand-400: #6db8ff;
+  --color-sky-brand-500: #0b66c3;
+  --color-sky-brand-600: #0a59aa;
+  --color-sky-brand-700: #074a91;
+  --color-sky-brand-800: #083b72;
+  --color-sky-brand-900: #092d55;
+  --color-sky-brand-950: #071d38;
+
+  --color-ink-50: #f5f9fd;
+  --color-ink-100: #eaf1f8;
+  --color-ink-200: #d5e2ef;
+  --color-ink-300: #bccddd;
+  --color-ink-400: #a9bdd1;
+  --color-ink-500: #6a8097;
+  --color-ink-600: #4a5d70;
+  --color-ink-700: #21405f;
+  --color-ink-800: #0d2845;
+  --color-ink-900: #071a2e;
+  --color-ink-950: #041120;
+}
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
 }
+
+:root {
+  --np-sky: #0b66c3;
+  --np-ground: #f08c00;
+}
+.dark {
+  --np-sky: #6db8ff;
+  --np-ground: #ffb23e;
+}
+::selection { background: #ffd894; color: #0b1f33; }
 
 /* Markdown from the model (markdown-it, raw HTML off). */
 .md { line-height: 1.65; overflow-wrap: anywhere; }
@@ -30,8 +74,13 @@
 .md th { background: var(--ui-bg-elevated); font-weight: 600; }
 .md hr { border-color: var(--ui-border); margin: 1rem 0; }
 
-/* Nuxt UI's green, yellow and red are too pale to read on white: at least 4.5 to 1 in light mode. */
+/* Brand ink for text. Nuxt UI's green, yellow and red are too pale to read on white: at least 4.5 to 1 in light mode. */
 :root:not(.dark) {
+  --ui-text: #0b1f33;
+  --ui-text-highlighted: #0b1f33;
+  --ui-text-toned: var(--ui-color-neutral-700);
+  --ui-text-muted: var(--ui-color-neutral-600);
+  --ui-text-dimmed: var(--ui-color-neutral-500);
   --ui-success: var(--ui-color-success-800);
   --ui-warning: var(--ui-color-warning-800);
   --ui-error: var(--ui-color-error-700);

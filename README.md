@@ -1,4 +1,9 @@
-# NuxPilot
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" alt="NuxPilot" height="56">
+  </picture>
+</h1>
 
 > **NuxPilot is in beta.** Things may still change or break before version 1.0.0. Download an export (Settings → Backup) before you update.
 

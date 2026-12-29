@@ -14,8 +14,9 @@ export default defineNuxtConfig({
   // Components sit in one folder per area; their names stay as they are (no folder prefix).
   components: [{ path: "~/components", pathPrefix: false }],
   css: ["~/assets/css/main.css"],
-  // No third-party requests from the app: system fonts instead of Google Fonts, and icons bundled
-  // from the local Lucide set (served by our own Worker) instead of the Iconify API.
+  // No third-party requests from the app: fonts come from npm (@fontsource, see main.css)
+  // instead of Google Fonts, and icons from the local Lucide set instead of the Iconify API. Our
+  // own Worker serves both.
   ui: { fonts: false },
   icon: {
     provider: "server",

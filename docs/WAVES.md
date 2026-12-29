@@ -11,6 +11,8 @@ Each wave: build → test locally → deploy → report → commit when the owne
 1. **Branding**: `Page · NuxPilot` tab titles on every page; placeholder logo (`public/logo.svg`,
    favicon) in the sidebar beside the assistant's name; NuxPilot on login and setup; "About
    NuxPilot vX.Y" in the user menu. One component (`AppLogo`) so the real logo is a one-file swap.
+   (The real brand replaced it on 2026-12-29: colours and fonts in `apps/web/app/assets/css/main.css`,
+   icons in `apps/web/public`, the full logo in `AppWordmark.vue`.)
 2. **Tooltips** on every icon-only button (an `IconButton` wrapper around `UTooltip` + `UButton`,
    reusing the existing aria-labels).
 3. **Channel setup wording**: fix the "Link an account" mismatch and the `pilot@` example; make
