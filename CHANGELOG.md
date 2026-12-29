@@ -4,6 +4,9 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+**New**
+- Pilot can use your ChatGPT Plus or Pro plan instead of an API key: Settings → Model → OpenAI → My ChatGPT plan. A free ChatGPT account doesn't work. See [Models](docs/user/04-models.md#use-your-chatgpt-plan).
+
 **Fixed**
 - Docker: Pilot can search the web. It was never given the search tool there, even with Firecrawl connected.
 - Docker: model settings no longer offer Cloudflare's models, and Pilot no longer tries a browser. Neither works there.

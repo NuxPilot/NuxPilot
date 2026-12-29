@@ -15,7 +15,7 @@ Everything lives in your Cloudflare account:
 | Linked channel accounts, and **pairing requests**: the app user id and name of anyone who messaged Pilot from an account that isn't linked | D1 database `nuxpilot-db` |
 | Chats and their messages, Pilot's notes, tasks, reminders, skills, projects, search index of your documents | Durable Objects of the `nuxpilot-engine` Worker |
 | Your workspace files, pictures Pilot made, attachments, research reports | R2 bucket `nuxpilot-files` |
-| API keys, bot tokens, connector sign-ins, push keys | Encrypted with your own key before they're stored (see [Security](18-security-backup-updates.md)) |
+| API keys, bot tokens, connector sign-ins, your ChatGPT sign-in, push keys | Encrypted with your own key before they're stored (see [Security](18-security-backup-updates.md)) |
 
 Cloudflare decides which data centre holds the data, usually one near where it was first created. NuxPilot doesn't pin your data to a particular region.
 
@@ -32,7 +32,8 @@ Pilot can only do its job by sending some of your data to other services. Each o
 | **Cloudflare** | Everything above, because it hosts it | Always |
 | **Your chosen AI model** (Cloudflare Workers AI, DeepSeek, Anthropic, OpenAI, Google, or another provider you add) | The chat messages, memory, instructions and file contents needed to answer each message | Every reply, task and research job |
 | **The provider whose API key you enter** | The key itself, to ask which models it can use | When you paste a key, or open a model setting that has one |
-| **Cloudflare AI Gateway** | The same as your model, for every model that isn't a Cloudflare one, including with your own key | Only if you choose such a model |
+| **OpenAI, through your ChatGPT account** | The same as your model, sent straight to OpenAI under your own account. NuxPilot gets your account's email address and the list of models, not your ChatGPT conversations | Only if you connect your ChatGPT plan in **Settings → Model** |
+| **Cloudflare AI Gateway** | The same as your model, for every model that isn't a Cloudflare one, including with your own key. Not with a ChatGPT plan | Only if you choose such a model |
 | **Messaging apps** (Telegram, Discord, Slack, WhatsApp and Messenger from Meta) | The messages you exchange with Pilot in that app | Only for channels you connect |
 | **Email** (Cloudflare Email Routing, and the other person's email provider) | The emails you send Pilot and its replies | Only if you set up email |
 | **Basic web search**: Wikipedia (and its Current events pages), Global Voices, Hacker News (its search is run by Algolia) and MET Norway for weather | The search words Pilot uses. MET Norway gets the position of the town you ask about | When Pilot searches and neither of the next two answers |
@@ -82,6 +83,7 @@ To switch the check off, add `"updateCheck": false` to `.nuxpilot/settings.json`
 | A linked messaging account | **Settings → Channels → Linked accounts → Unlink** |
 | A channel | **Disconnect** on its card. This also deletes its token. |
 | A passkey or access key | **Settings → Security** or **Settings → API & MCP** |
+| Your ChatGPT sign-in | **Settings → Model → OpenAI → My ChatGPT plan → Disconnect**. This also ends the connection at OpenAI. |
 | Your Firecrawl sign-in | **Settings → Web search → Disconnect**. This also ends the connection at Firecrawl. |
 | The Cloudflare usage token | **Settings → Usage → Disconnect** |
 
@@ -98,6 +100,7 @@ To remove NuxPilot and all its data completely, delete its parts from the Cloudf
    - delete the bots or apps you made on Telegram, Discord, Slack and Meta;
    - remove the email routing rule;
    - revoke any API keys you made for Pilot at DeepSeek, Anthropic, OpenAI or Google;
+   - remove NuxPilot in ChatGPT under **Settings → Usage**, if you connected your plan;
    - delete the Cloudflare analytics token if you made one.
 
 Data that outside services already received, such as messages in Telegram or with your AI provider, follows that service's own rules. Delete it there if you need to.

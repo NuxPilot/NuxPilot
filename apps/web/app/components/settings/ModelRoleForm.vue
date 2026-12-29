@@ -63,7 +63,7 @@ const routes = computed(() => [
   ...(form.maker === "other"
     ? []
     : [{ value: "direct_byok", label: `My own ${info.value.label} key`, description: `You pay ${info.value.label}. The key is encrypted and kept in NuxPilot.` }]),
-  ...(form.maker === "openai" ? [{ value: "chatgpt_plan", label: "My ChatGPT plan", description: "Uses the allowance of your ChatGPT subscription. No API key needed." }] : []),
+  ...(form.maker === "openai" ? [{ value: "chatgpt_plan", label: "My ChatGPT plan", description: "Needs ChatGPT Plus or Pro; a free account doesn't work. Uses your plan's allowance, with no API key." }] : []),
   ...(props.cloudflare ? [
     { value: "gateway_catalog", label: "Cloudflare credits", description: "No other account needed. Buy credits in the Cloudflare dashboard: AI → AI Gateway → Credits." },
     { value: "gateway_byok", label: "A key I stored in Cloudflare", description: "For a key you added in the Cloudflare dashboard: AI → AI Gateway → Provider keys." },

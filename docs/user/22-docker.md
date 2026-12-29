@@ -9,7 +9,7 @@ You can run NuxPilot on your own computer, a home server or a VPS instead of on 
 | | Cloudflare | Docker |
 |---|---|---|
 | Chats, memory, tasks, skills, files, research | Yes | Yes |
-| AI model | Free Cloudflare models, or your own key | **Your own key only** (DeepSeek, Anthropic, OpenAI or Google) |
+| AI model | Free Cloudflare models, your own key, or your ChatGPT plan | **Your own key** (DeepSeek, Anthropic, OpenAI or Google) or your [ChatGPT Plus or Pro plan](04-models.md#use-your-chatgpt-plan) |
 | Web search | Yes | Basic search, or a free Firecrawl account |
 | Reading web pages with the web_fetch tool | Yes | No |
 | Browser tool, PDF export | Yes | No (export Word or HTML instead) |
@@ -25,7 +25,7 @@ It's a beta: Cloudflare calls parts of the runtime it uses experimental. Back up
 
 - **Docker** with Compose, and **git**
 - 2 GB of free memory
-- An API key from DeepSeek, Anthropic, OpenAI or Google
+- An API key from DeepSeek, Anthropic, OpenAI or Google, or ChatGPT Plus or Pro
 
 ## Install
 

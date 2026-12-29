@@ -2,7 +2,7 @@
 
 Pilot searches the web when you ask about something current, or something it isn't sure of. It works the same in chats, messaging apps, tasks and research.
 
-**Your AI model key doesn't cover web search.** A key from DeepSeek, Anthropic, OpenAI or Google pays for the model that writes the answers. Searching is a separate service.
+**Your AI model key doesn't cover web search.** A key from DeepSeek, Anthropic, OpenAI or Google pays for the model that writes the answers, and so does a ChatGPT plan. Searching is a separate service.
 
 Open **Settings → Web search** to see which level is in use.
 

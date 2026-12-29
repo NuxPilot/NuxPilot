@@ -8,6 +8,7 @@
 | Workers AI models, voice transcription, voice replies, pictures, search indexing | Cloudflare, per use, after a free daily allowance (see below) |
 | DeepSeek, Claude, GPT or Gemini with Cloudflare credits | Cloudflare AI Gateway credits |
 | DeepSeek, Claude, GPT or Gemini with your own key | Your account with DeepSeek, Anthropic, OpenAI or Google |
+| GPT with your ChatGPT plan | Nothing extra: it uses the allowance of your ChatGPT Plus or Pro plan, and doesn't count towards your spending cap |
 | Pilot's browser | Cloudflare Browser Run, per minute (including 10 idle minutes before it closes) |
 | Web search | Nothing for Basic. With Firecrawl connected: your free Firecrawl account, about 500 searches a month. Full: AI Gateway credits, about $0.25 for 1,000 searches. See [Web search](21-web-search.md) |
 | Discord Instant DMs | Uses about 80% of the plan's included Durable Object time; may add up to roughly $3 a month |

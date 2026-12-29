@@ -7,7 +7,7 @@ definePageMeta({ layout: "public", title: "Privacy policy" });
 <template>
   <article>
     <h1>Privacy policy</h1>
-    <p>Last updated: 26 December 2026</p>
+    <p>Last updated: 29 December 2026</p>
     <p>
       This is a private copy of NuxPilot, a personal AI assistant. One person runs it, for their own use, on their own
       Cloudflare account. On this page, “the owner” means that person. The makers of NuxPilot don't receive any messages or
@@ -34,7 +34,7 @@ definePageMeta({ layout: "public", title: "Privacy policy" });
     <h2>Who else handles the data</h2>
     <ul>
       <li><strong>Cloudflare</strong> hosts the assistant and stores its data.</li>
-      <li><strong>The AI model provider the owner chose</strong> receives the messages, files and remembered details needed to write each reply. This could be Cloudflare, DeepSeek, Anthropic, OpenAI, Google or another provider.</li>
+      <li><strong>The AI model provider the owner chose</strong> receives the messages, files and remembered details needed to write each reply. This could be Cloudflare, DeepSeek, Anthropic, OpenAI, Google or another provider. With OpenAI, it may go through the owner's own ChatGPT account.</li>
       <li><strong>The messaging app you use</strong>, such as WhatsApp or Messenger from Meta, carries the messages.</li>
       <li><strong>Other services the owner has turned on</strong>, such as connected tools, receive what's needed for a request that uses them.</li>
       <li><strong>Web search</strong> sends the search words to the service that answers: Wikipedia, Global Voices, Hacker News (run by Algolia) and MET Norway; Firecrawl, only if the owner has connected their account; or Cloudflare and its search provider, only if the owner has bought credits.</li>
@@ -44,7 +44,7 @@ definePageMeta({ layout: "public", title: "Privacy policy" });
     <h2>How long it's kept</h2>
     <p>
       Conversations, files and remembered details are kept until the owner deletes them. Error and request logs are kept for a
-      limited time set by Cloudflare. Bot tokens and API keys are encrypted before they're stored.
+      limited time set by Cloudflare. Bot tokens, API keys and sign-ins to other services are encrypted before they're stored.
     </p>
 
     <h2>Your choices</h2>

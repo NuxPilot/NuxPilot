@@ -5,6 +5,9 @@
 | Problem | What to do |
 |---|---|
 | Replies say the model failed, or "invalid x-api-key" | **Settings → Model → Test current**. Check the key, your credit with the provider, and the model id. Add a **Chat backup** so a failure doesn't stop you. |
+| ChatGPT sign-in: "You can't continue with this workspace and plan" | OpenAI only allows this with ChatGPT Plus or Pro. Use a paid account, or an API key. |
+| "The ChatGPT connection has ended" | Open **Settings → Model**, choose **OpenAI → My ChatGPT plan** and connect it again. |
+| "Your ChatGPT plan's usage limit is reached" | Wait for your allowance to renew, or raise the limit you set for NuxPilot at chatgpt.com/settings/usage. A **Chat backup** answers in the meantime. |
 | "The backup model took over recently" on the Model page | Your main model failed and the backup answered. Check the main model's key, credit or limits. |
 | Pilot refuses to reply and mentions a cap | You've reached a spending cap. Raise or remove it in **Settings → Usage → Budget**. |
 | A step shows **blocked for safety** | Pilot read outside content in that reply. Confirm in your next message ("yes, save it"). See [Tools and safety](11-tools-and-safety.md). |

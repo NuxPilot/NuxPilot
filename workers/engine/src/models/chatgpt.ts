@@ -66,7 +66,7 @@ export function planError(error: unknown): Error | null {
   if (text.includes("subscription_sharing_usage_limit_exceeded")) {
     return new Error("Your ChatGPT plan's usage limit is reached, for now or for NuxPilot. See chatgpt.com/settings/usage.");
   }
-  if (text.includes("subscription_sharing_user_not_eligible")) return new Error("This ChatGPT plan can't be used in other apps.");
+  if (text.includes("subscription_sharing_user_not_eligible")) return new Error("This ChatGPT plan can't be used in other apps. You need ChatGPT Plus or Pro.");
   if (text.includes("subscription_sharing_unsupported_capability")) {
     const param = /"param"\s*:\s*"([^"]{1,80})"/.exec(text)?.[1];
     return new Error(`ChatGPT plans don't support part of this request${param ? ` (${param})` : ""}.`);

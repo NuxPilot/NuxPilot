@@ -28,6 +28,7 @@ When a backup takes over, the Model page shows a notice saying when, which model
    | Choice | What you need |
    |---|---|
    | **My own key** | An API key from that provider. NuxPilot encrypts it and never shows it again (only its last 4 characters). Chats still go through AI Gateway. |
+   | **My ChatGPT plan** (OpenAI only) | ChatGPT **Plus or Pro**. No API key. See [Use your ChatGPT plan](#use-your-chatgpt-plan). |
    | **Cloudflare credits** | Credits bought in the Cloudflare dashboard under **AI → AI Gateway → Credits**. No account with the model maker needed. |
    | **A key I stored in Cloudflare** | A key added in the Cloudflare dashboard under **AI → AI Gateway → Provider keys**. Enter its **alias** (often `default`). |
 
@@ -36,6 +37,26 @@ When a backup takes over, the Model page shows a notice saying when, which model
 5. Press **Save and test**. NuxPilot saves the model and sends it a tiny test message. You see **Working · 850 ms** and its reply, or **The model did not answer** with the reason.
 
 **Which DeepSeek model?** *DeepSeek Flash* is cheap, quick and can see pictures. *DeepSeek V4 Pro* costs more and can't see pictures, so also set a model on the **Images** tab if you send photos.
+
+### Use your ChatGPT plan
+
+If you pay for ChatGPT **Plus or Pro**, Pilot can use that plan's allowance instead of an API key. A free ChatGPT account doesn't work: OpenAI refuses it.
+
+1. In **Settings → Model**, choose **OpenAI**, then **My ChatGPT plan**, and press **Continue with ChatGPT**.
+2. Press **Open the OpenAI sign-in**, sign in and allow NuxPilot to use your plan.
+3. Your browser then shows a page that **can't be opened**. That's expected. Copy its whole address, which starts with `http://127.0.0.1`.
+4. Paste it into NuxPilot and press **Finish**.
+5. Pick a model and press **Save and test**.
+
+If OpenAI wants you to sign in once more, press **Cancel**, then **Continue with ChatGPT** again.
+
+Good to know:
+- **The allowance is shared** with your own use of ChatGPT. Pilot sends its instructions, memory and the earlier messages each time, so long chats and research use it up faster. See your usage, and set a limit for NuxPilot, at [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage).
+- **Pilot also uses your plan when you're not there**: for messages from your apps, scheduled tasks, research and the nightly review, if you chose it for those jobs.
+- **Add a Chat backup** from another provider. It answers when your allowance runs out or the connection has ended.
+- **If the connection ends**, Pilot tells you to connect it again. Do that in the same place.
+- **It's for Pilot only.** OpenAI doesn't allow a plan to be passed on to other apps as a general API, so use a key instead if you connect other apps to [Pilot's API](16-api-and-mcp.md).
+- **To stop**, press **Disconnect** next to your account, and choose another model for each job that used it.
 
 ### Advanced
 

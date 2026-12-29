@@ -8,6 +8,7 @@ const props = defineProps<{ userId: string }>();
 const emit = defineEmits<{ change: [list: (() => ReturnType<typeof hub.chatGptModels>) | null] }>();
 const hub = useHub(props.userId);
 const dialogs = useDialogs();
+const assistant = useAssistantName();
 
 const status = ref<ChatGptStatus | null>(null);
 const loadError = ref("");
@@ -87,7 +88,9 @@ async function disconnect() {
       </p>
     </template>
     <template v-else-if="status && !signIn">
+      <UAlert color="info" variant="subtle" icon="i-lucide-info" title="You need ChatGPT Plus or Pro" description="OpenAI doesn't let a free account be used in other apps." />
       <p class="text-sm text-muted">You sign in on OpenAI's website and allow NuxPilot to use your plan. NuxPilot can't see your ChatGPT conversations.</p>
+      <p class="text-sm text-muted">By connecting, you agree that {{ assistant }} also uses your plan when you're not there, for the jobs you choose it for: messages from your apps, scheduled tasks, research and the nightly review.</p>
       <div class="flex flex-wrap gap-2">
         <UButton label="Continue with ChatGPT" color="neutral" :loading="busy === 'start'" @click="start(false)" />
         <UButton v-if="status.email" label="Use another account" color="neutral" variant="ghost" :disabled="busy === 'start'" @click="start(true)" />

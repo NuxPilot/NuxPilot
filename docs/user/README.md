@@ -19,7 +19,7 @@ Your assistant is called **Pilot** until you rename it. This guide says "Pilot" 
 | Guide | What it covers |
 |---|---|
 | [Chatting](03-chatting.md) | Sending messages, attachments, editing, retrying, chats, projects, search |
-| [Models](04-models.md) | Choosing which AI model Pilot uses, backups, your own API keys |
+| [Models](04-models.md) | Choosing which AI model Pilot uses, backups, your own API keys, your ChatGPT plan |
 | [Personalise and memory](05-personalise-and-memory.md) | Renaming Pilot, standing instructions, what Pilot remembers and how to change it |
 | [Channels](06-channels.md) | Talking to Pilot from messaging apps and email, with setup steps for each |
 | [Tasks, reminders and research](07-tasks-and-research.md) | Scheduled jobs, reminders and long research reports |
