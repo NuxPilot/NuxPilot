@@ -8,5 +8,6 @@ packages:
 # version (nitropack, pulled in by Nuxt's modules, and drizzle-kit). None of them ship in the Workers.
 overrides:
   "@mapbox/node-pre-gyp>tar": "^8.2.1"
+  "listhen>node-forge": "~1.5.0"
   "readdir-glob>minimatch": "^11.0.23"
   "@esbuild-kit/core-utils>esbuild": "^0.25.0"

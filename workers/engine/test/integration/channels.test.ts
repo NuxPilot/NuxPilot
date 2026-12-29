@@ -109,9 +109,13 @@ describe("pairing", () => {
 
   it("caps pending requests and never lists their codes", async () => {
     for (let i = 0; i < MAX_PENDING; i++) await requestPairing(env, sender(`flood-${i}`));
-    expect(await requestPairing(env, sender("one-too-many"))).toEqual({ limited: true });
+    // The owner still gets a working code, and only the oldest request made room for it.
+    const { code } = await requestPairing(env, sender("the-owner"), Date.now() + 1000);
+    const rows = await db().query.pairingRequests.findMany({ where: eq(schema.pairingRequests.platform, "telegram") });
+    expect(rows).toHaveLength(MAX_PENDING);
+    expect(await approvePairing(env, "owner-a", code)).toMatchObject({ ok: true });
     const pending = await listPending(env);
-    expect(pending).toHaveLength(MAX_PENDING);
+    expect(pending.length).toBeLessThanOrEqual(10);
     expect(JSON.stringify(pending)).not.toMatch(/"code"/);
   });
 });

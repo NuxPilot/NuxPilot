@@ -34,7 +34,6 @@ export class PairingGate extends Agent<Env> {
         display: await this.#name(context.messengerId, author),
         threadId: context.thread.id,
       });
-      if ("limited" in result) return `${PRIVATE} Too many link requests are waiting right now; try again later.`;
       return (
         `${PRIVATE} To link this account, the owner enters this code in NuxPilot → Settings → Channels:\n\n` +
         `${formatCode(result.code)}\n\nIt expires in an hour.`

@@ -17,7 +17,7 @@ ENV NODE_ENV=production DATA_DIR=/data PORT=8080
 WORKDIR /app
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/selfhost/app ./app
-COPY selfhost/package.json selfhost/server.mjs selfhost/gate.mjs ./
+COPY selfhost/package.json selfhost/server.mjs selfhost/gate.mjs selfhost/network.mjs ./
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

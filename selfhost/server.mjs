@@ -6,6 +6,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { startGate } from "./gate.mjs";
+import { internetOnly } from "./network.mjs";
 
 // The same address as in scripts/lib/install.mjs.
 const RELEASES = "https://github.com/NuxPilot/NuxPilot/releases/latest/download/latest.json";
@@ -43,6 +44,41 @@ function modules(dir, entry) {
 const webConfig = JSON.parse(readFileSync(join(app, "web/wrangler.json"), "utf8"));
 const common = { compatibilityDate: webConfig.compatibility_date, compatibilityFlags: webConfig.compatibility_flags ?? [] };
 
+const workers = [
+  {
+    ...common,
+    name: webConfig.name,
+    modulesRoot: join(app, "web"),
+    modules: modules(join(app, "web"), "index.mjs"),
+    assets: { directory: join(app, "public"), binding: "ASSETS", routerConfig: { has_user_worker: true } },
+    d1Databases: { DB: "nuxpilot-db" },
+    ratelimits: Object.fromEntries(webConfig.ratelimits.map((r) => [r.name, { namespace_id: r.namespace_id, simple: r.simple }])),
+    serviceBindings: { ENGINE: { name: "nuxpilot-engine", entrypoint: "EngineApi" }, ENGINE_HTTP: "nuxpilot-engine" },
+    bindings: { BETTER_AUTH_SECRET: secrets.BETTER_AUTH_SECRET, SETUP_TOKEN: secrets.SETUP_TOKEN, ...(publicUrl ? { BETTER_AUTH_URL: publicUrl } : {}), ...(process.env.NUXPILOT_UPDATE_CHECK === "off" ? {} : { UPDATE_MANIFEST_URL: RELEASES }) },
+  },
+  {
+    ...common,
+    name: "nuxpilot-engine",
+    modulesRoot: join(app, "engine"),
+    modules: modules(join(app, "engine"), "index.js"),
+    d1Databases: { DB: "nuxpilot-db" },
+    r2Buckets: { FILES: "nuxpilot-files" },
+    durableObjects: { Hub: { className: "Hub", useSQLite: true }, DISCORD_LINK: { className: "DiscordLink", useSQLite: true } },
+    workerLoaders: { LOADER: {} },
+    workflows: {
+      RESEARCH_WORKFLOW: { name: "nuxpilot-research", className: "ResearchWorkflow" },
+      REFLECTION_WORKFLOW: { name: "nuxpilot-reflection", className: "ReflectionWorkflow" },
+    },
+    bindings: {
+      CREDENTIALS_KEY_CURRENT: "1",
+      CREDENTIALS_KEY_V1: secrets.CREDENTIALS_KEY_V1,
+      SPIKE_SECRET: secrets.SPIKE_SECRET,
+      // The scripted model of the browser tests, for trying the container without a key.
+      ...(process.env.NUXPILOT_TEST_MODEL === "1" ? { FAKE_MODEL: "1" } : {}),
+    },
+  },
+];
+
 const mf = new Miniflare(convertV4MiniflareOptions({
   host: "127.0.0.1",
   port: 0,
@@ -50,40 +86,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
   telemetry: { enabled: false },
   cf: false,
   resourcePersistencePath: join(data, "state"),
-  workers: [
-    {
-      ...common,
-      name: webConfig.name,
-      modulesRoot: join(app, "web"),
-      modules: modules(join(app, "web"), "index.mjs"),
-      assets: { directory: join(app, "public"), binding: "ASSETS", routerConfig: { has_user_worker: true } },
-      d1Databases: { DB: "nuxpilot-db" },
-      ratelimits: Object.fromEntries(webConfig.ratelimits.map((r) => [r.name, { namespace_id: r.namespace_id, simple: r.simple }])),
-      serviceBindings: { ENGINE: { name: "nuxpilot-engine", entrypoint: "EngineApi" }, ENGINE_HTTP: "nuxpilot-engine" },
-      bindings: { BETTER_AUTH_SECRET: secrets.BETTER_AUTH_SECRET, SETUP_TOKEN: secrets.SETUP_TOKEN, ...(publicUrl ? { BETTER_AUTH_URL: publicUrl } : {}), ...(process.env.NUXPILOT_UPDATE_CHECK === "off" ? {} : { UPDATE_MANIFEST_URL: RELEASES }) },
-    },
-    {
-      ...common,
-      name: "nuxpilot-engine",
-      modulesRoot: join(app, "engine"),
-      modules: modules(join(app, "engine"), "index.js"),
-      d1Databases: { DB: "nuxpilot-db" },
-      r2Buckets: { FILES: "nuxpilot-files" },
-      durableObjects: { Hub: { className: "Hub", useSQLite: true }, DISCORD_LINK: { className: "DiscordLink", useSQLite: true } },
-      workerLoaders: { LOADER: {} },
-      workflows: {
-        RESEARCH_WORKFLOW: { name: "nuxpilot-research", className: "ResearchWorkflow" },
-        REFLECTION_WORKFLOW: { name: "nuxpilot-reflection", className: "ReflectionWorkflow" },
-      },
-      bindings: {
-        CREDENTIALS_KEY_CURRENT: "1",
-        CREDENTIALS_KEY_V1: secrets.CREDENTIALS_KEY_V1,
-        SPIKE_SECRET: secrets.SPIKE_SECRET,
-        // The scripted model of the browser tests, for trying the container without a key.
-        ...(process.env.NUXPILOT_TEST_MODEL === "1" ? { FAKE_MODEL: "1" } : {}),
-      },
-    },
-  ],
+  workers: process.env.NUXPILOT_HOME_NETWORK === "allow" ? workers : internetOnly(workers),
 }));
 
 /** The migrations `wrangler d1 migrations apply` runs, recorded in the same table. */
@@ -102,7 +105,7 @@ async function migrate(db) {
 const target = await mf.ready;
 const db = await mf.getD1Database("DB", webConfig.name);
 await migrate(db);
-const gate = await startGate({ port, target });
+const gate = await startGate({ port, target, behindProxy: publicUrl.startsWith("https://") });
 const owner = await db.prepare("SELECT value_json FROM settings WHERE key = 'owner_user_id'").first().catch(() => null);
 const address = publicUrl || `http://localhost:${port}`;
 console.log(`\nNuxPilot is running: ${address}`);

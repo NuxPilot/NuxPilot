@@ -44,19 +44,23 @@ export interface InlineButton {
   callback_data: string;
 }
 
+/** Telegram opens links to make a preview, and an address can carry something private (links.ts). */
+export const NO_PREVIEW = { link_preview_options: { is_disabled: true } };
+
 /** Send a text message, optionally with a row of buttons. Returns the sent message's id. */
 export const sendMessage = async (token: string, chatId: string, text: string, buttons?: InlineButton[]) =>
   (
     await call<{ message_id: number }>(token, "sendMessage", {
       chat_id: chatId,
       text: text.slice(0, 4096),
+      ...NO_PREVIEW,
       ...(buttons?.length ? { reply_markup: { inline_keyboard: [buttons] } } : {}),
     })
   ).message_id;
 
 /** Replace a message's text; without buttons, its buttons go away. */
 export const editMessageText = (token: string, chatId: string, messageId: number, text: string) =>
-  call<unknown>(token, "editMessageText", { chat_id: chatId, message_id: messageId, text: text.slice(0, 4096) });
+  call<unknown>(token, "editMessageText", { chat_id: chatId, message_id: messageId, text: text.slice(0, 4096), ...NO_PREVIEW });
 
 /** Stop the spinner on a pressed button, with an optional short toast. */
 export const answerCallbackQuery = (token: string, callbackQueryId: string, text?: string) =>

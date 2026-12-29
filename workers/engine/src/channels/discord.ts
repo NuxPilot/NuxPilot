@@ -190,6 +190,8 @@ export function postableText(message: AdapterPostableMessage): string {
 
 /** Only the person who used the command sees the answer. */
 const EPHEMERAL = 64;
+/** No link previews: Discord opens a link to make one, and an address can carry something private (links.ts). */
+const SUPPRESS_EMBEDS = 4;
 
 interface Interaction {
   id: string;
@@ -368,7 +370,7 @@ export class DiscordAdapter implements Adapter<DiscordThread, DiscordMessage> {
     for await (const message of splitReply(text, STREAM_MAX_CHARS, STREAM_LOOK_FROM)) {
       last = await postAndEdit<DiscordMessage>(message, {
         post: (content) => this.#send(channelId, content, pending, !last),
-        edit: (sent, content) => this.#api("PATCH", `${this.#replyPath(pending) ?? `/channels/${channelId}`}/messages/${sent.id}`, { content, allowed_mentions: { parse: [] } }),
+        edit: (sent, content) => this.#api("PATCH", `${this.#replyPath(pending) ?? `/channels/${channelId}`}/messages/${sent.id}`, { content, flags: SUPPRESS_EMBEDS, allowed_mentions: { parse: [] } }),
       });
     }
     if (guildId === "@me") this.#opts.onActivity?.(channelId);
@@ -389,7 +391,7 @@ export class DiscordAdapter implements Adapter<DiscordThread, DiscordMessage> {
   /** One message. In an interaction the first replaces "thinking…"; the rest follow it in the same place. */
   #send(channelId: string, content: string, pending: Pending | null, first: boolean): Promise<DiscordMessage> {
     const reply = this.#replyPath(pending);
-    const body = { content, allowed_mentions: { parse: [] } };
+    const body = { content, flags: SUPPRESS_EMBEDS, allowed_mentions: { parse: [] } };
     if (reply) return first ? this.#api("PATCH", `${reply}/messages/@original`, body) : this.#api("POST", reply, body);
     return this.#api("POST", `/channels/${channelId}/messages`, body);
   }
@@ -397,7 +399,7 @@ export class DiscordAdapter implements Adapter<DiscordThread, DiscordMessage> {
   /** One message only. Long replies go through `stream` or `postMessage`, which split them. */
   async editMessage(threadId: string, messageId: string, message: AdapterPostableMessage): Promise<RawMessage<DiscordMessage>> {
     const { channelId } = decodeDiscordThread(threadId);
-    const raw = await this.#api<DiscordMessage>("PATCH", `/channels/${channelId}/messages/${messageId}`, { content: splitForDiscord(postableText(message))[0] });
+    const raw = await this.#api<DiscordMessage>("PATCH", `/channels/${channelId}/messages/${messageId}`, { content: splitForDiscord(postableText(message))[0], flags: SUPPRESS_EMBEDS });
     return { id: raw.id, threadId, raw };
   }
 

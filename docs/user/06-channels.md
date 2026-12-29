@@ -150,6 +150,10 @@ If Pilot is busy, your messages wait and are then answered in order, commands an
 
 **In Slack, type a space before the slash**, for example a space and then `/stop`. Slack keeps messages that start with `/` for its own commands, so without the space Pilot never gets them. If Slack suggests one of its own commands, such as "Edit this channel's topic", don't press Enter: delete the text and start with a space.
 
+## Links and pictures
+
+Pilot's messages show links without a preview card in Telegram, Slack, Discord and WhatsApp, and pictures from other websites as links. To make a preview the app opens the address, and a malicious page could try to get your details into one. Pictures Pilot makes for you still arrive as pictures. Messenger always makes its own previews: apps can't turn them off.
+
 ## Messages Pilot starts
 
 Reminders, finished tasks and research results always appear in **Main** in the web app (and as push notifications, if you turned them on). Pilot can also send them to **one** messaging app. Under **Messages Pilot starts**, choose:

@@ -2,7 +2,7 @@ import { createXAdapter } from "@chat-adapter/x";
 import { Think } from "@cloudflare/think";
 import { chatSdkMessenger, defaultChatSdkEvent, type MessengerEvent } from "@cloudflare/think/messengers";
 import telegramMessenger from "@cloudflare/think/messengers/telegram";
-import { type ArrivalAdapter, commandsAsMessages, fileNamesAsCode, messengerAdapter, noteArrivals, slackAdapter, waitForFile, whatsAppAdapter } from "../../channels/adapter-fixes";
+import { type ArrivalAdapter, commandsAsMessages, safeTelegramText, messengerAdapter, noteArrivals, slackAdapter, waitForFile, whatsAppAdapter } from "../../channels/adapter-fixes";
 import { parseCommand } from "../../channels/commands";
 import { DiscordAdapter } from "../../channels/discord";
 import { findIdentity } from "../../channels/identity";
@@ -19,7 +19,7 @@ export class MessengerMounts extends HubService {
     const messengers: ReturnType<Think<Env>["getMessengers"]> = {};
     const telegram = this.hub.channelStore.telegramSettings();
     if (telegram) {
-      messengers.telegram = this.#withInboundMedia("telegram", splitsLongReplies(fileNamesAsCode(commandsAsMessages(telegramMessenger({
+      messengers.telegram = this.#withInboundMedia("telegram", splitsLongReplies(safeTelegramText(commandsAsMessages(telegramMessenger({
         token: telegram.token,
         userName: telegram.username,
         secretToken: telegram.secret,

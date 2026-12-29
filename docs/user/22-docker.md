@@ -51,6 +51,8 @@ Point it at `http://localhost:8080`. Then put your address in a file called `.en
 NUXPILOT_URL=https://pilot.example.com
 ```
 
+NuxPilot limits wrong passwords per visitor. With an https address set, it takes each visitor's address from the proxy's `X-Forwarded-For` header. Tunnels, Tailscale and Caddy send it by themselves. In nginx, add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Don't open port 8080 to your network as well, because anyone reaching it directly could fake that header.
+
 Telegram, Slack, WhatsApp and Messenger send messages to that address, so it has to be reachable from the internet for them.
 
 ## Update
@@ -84,5 +86,6 @@ Pilot can write and run its own code. On Cloudflare that runs behind several lay
 
 - Don't add more folders of your computer to it, and never give it the Docker socket.
 - Keep the limits in `compose.yaml` (`cap_drop`, `no-new-privileges`, memory).
-- The container can reach your home network, like any other program. On a network with sensitive devices, run it on a separate machine or VPS.
+- Pilot, its skills and its connectors can't open addresses on your home network, such as your router's page or a NAS. To allow it, for example for a connector running at home, put `NUXPILOT_HOME_NETWORK=allow` in `.env` and run `docker compose up -d`. That opens the whole network to everything Pilot uses, so only do it if you need to.
+- That block is part of NuxPilot, not of Docker: the container itself can still reach your network. If you have sensitive devices on it, run NuxPilot on a separate machine or VPS.
 - Keep it up to date.

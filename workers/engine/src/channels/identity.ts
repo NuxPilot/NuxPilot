@@ -1,5 +1,5 @@
 import { createDb, schema } from "@nuxpilot/db";
-import { and, count, eq, gt, lte, ne } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lte, ne } from "drizzle-orm";
 
 /**
  * Who may talk to the assistant over a messenger. Only accounts linked to a user get a turn.
@@ -8,8 +8,13 @@ import { and, count, eq, gt, lte, ne } from "drizzle-orm";
  */
 
 export const PAIRING_TTL_MS = 60 * 60 * 1000;
-/** Pending requests kept at once, so a flood of strangers cannot fill the table. */
-export const MAX_PENDING = 20;
+/**
+ * Pending requests kept for each app. When there are more, the oldest go: a flood of strangers can
+ * neither fill the table nor keep the owner from getting a code.
+ */
+export const MAX_PENDING = 100;
+/** How many of them Settings lists, newest first. */
+const LISTED = 10;
 
 export interface Sender {
   platform: string;
@@ -65,12 +70,9 @@ export async function touchIdentity(env: Env, id: string, threadId: string | und
     .where(eq(schema.channelIdentities.id, id));
 }
 
-export type PairingResult = { code: string; expiresAt: number } | { limited: true };
+export type PairingResult = { code: string; expiresAt: number };
 
-/**
- * The sender's code: the one already issued while it is valid, else a new one. Refuses when too
- * many requests are pending.
- */
+/** The sender's code: the one already issued while it is valid, else a new one. */
 export async function requestPairing(env: Env, sender: Sender, now = Date.now()): Promise<PairingResult> {
   const db = createDb(env.DB);
   const t = schema.pairingRequests;
@@ -86,9 +88,8 @@ export async function requestPairing(env: Env, sender: Sender, now = Date.now())
     return { code: existing.code, expiresAt: existing.expiresAt.getTime() };
   }
 
-  // The owner's own email addresses (requestEmail) don't take a stranger's place, or need one.
-  const [pending] = await db.select({ n: count() }).from(t).where(ne(t.platform, "email"));
-  if (sender.platform !== "email" && (pending?.n ?? 0) >= MAX_PENDING) return { limited: true };
+  const old = await db.select({ id: t.id }).from(t).where(eq(t.platform, sender.platform)).orderBy(desc(t.createdAt)).limit(MAX_PENDING).offset(MAX_PENDING - 1);
+  if (old.length) await db.delete(t).where(inArray(t.id, old.map((r) => r.id)));
 
   // Unique among pending requests, so entering a code links exactly one account.
   let code = randomCode();
@@ -166,6 +167,7 @@ export async function listPending(env: Env, now = Date.now()) {
   const rows = await createDb(env.DB).query.pairingRequests.findMany({
     where: and(gt(t.expiresAt, new Date(now)), ne(t.platform, "email")),
     orderBy: (r, { desc }) => [desc(r.createdAt)],
+    limit: LISTED,
   });
   return rows.map((r) => ({
     platform: r.platform,
@@ -193,7 +195,6 @@ export async function requestEmail(env: Env, userId: string, address: string): P
   const already = await findIdentity(env, "email", address);
   if (already) return { linked: already.userId === userId ? "here" : "elsewhere" };
   const r = await requestPairing(env, { platform: "email", platformUserId: address, display: address });
-  if ("limited" in r) throw new Error("Try again later.");
   return { address, ...r };
 }
 

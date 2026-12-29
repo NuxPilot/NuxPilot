@@ -2,9 +2,10 @@ import { type AttachmentTransport, downloadAttachment } from "@chat-adapter/shar
 import { createMessengerAdapter } from "@chat-adapter/messenger";
 import { createSlackAdapter } from "@chat-adapter/slack";
 import { createWhatsAppAdapter } from "@chat-adapter/whatsapp";
-import type { Attachment, RawMessage } from "chat";
+import { type Attachment, parseMarkdown, type RawMessage } from "chat";
 import { parseCommand } from "./commands";
 import { postAndEdit, splitReply, splitText } from "./long-replies";
+import { NO_PREVIEW } from "./telegram";
 
 /**
  * The Chat SDK adapters, with what they need to work here:
@@ -15,6 +16,9 @@ import { postAndEdit, splitReply, splitText } from "./long-replies";
  *   function. The Chat SDK asks the adapter to put it back (`rehydrateAttachment`).
  * - Long replies: Messenger's adapter cuts them at its limit and Slack refuses them, so both are
  *   split here. (WhatsApp's adapter splits by itself; Telegram and Discord have their own way.)
+ * - Link previews and pictures: the app opens an address to show them, and an address can carry
+ *   something private (links.ts). Off in Telegram, Slack and Discord; WhatsApp's are off by default
+ *   and Messenger's can't be turned off.
  * - Telegram commands (/help) go to a slash command handler Think doesn't have, and vanish.
  */
 
@@ -95,7 +99,12 @@ const SLACK_MESSAGE_CHARS = 10_000;
 const SLACK_LOOK_FROM = 8_000;
 
 export function slackAdapter(config: NonNullable<Parameters<typeof createSlackAdapter>[0]>) {
-  const adapter = createSlackAdapter({ ...config, fileTransport: fetchTransport });
+  const adapter = createSlackAdapter({
+    ...config,
+    fileTransport: fetchTransport,
+    // Slack's own streaming has no way to turn link previews off. Posting, then editing, does.
+    nativeStreaming: false,
+  });
   const rehydrate = adapter.rehydrateAttachment.bind(adapter);
   // With a team ID the adapter looks for that team's stored installation. There is none: this app
   // has one workspace and one bot token, which it uses when no team is named.
@@ -220,14 +229,41 @@ export function codeFileNames(markdown: string): string {
     .join("");
 }
 
-/** Every formatted Telegram message, streamed or finished, leaves through the adapter's one request function. */
-export function fileNamesAsCode<D extends { adapter: object }>(definition: D): D {
-  type Send = (method: string, payload?: { rich_message?: { markdown?: string } }, request?: unknown) => Promise<unknown>;
+/** HTML that makes Telegram load something. */
+const MEDIA_TAG = /<(?=\s*(?:img|video|audio|source|tg-document)\b)/gi;
+
+type Node = { type: string; children?: Node[]; position?: { start: { offset?: number }; end: { offset?: number } } };
+
+/** Markdown whose pictures are links, and whose media tags are plain text. Code stays as it is. */
+export function withoutMedia(markdown: string): string {
+  if (!markdown.includes("![") && markdown.search(MEDIA_TAG) < 0) return markdown;
+  const cuts: { from: number; to: number; text: string }[] = [];
+  const visit = (n: Node) => {
+    const from = n.position?.start.offset ?? 0;
+    const to = n.position?.end.offset ?? 0;
+    if (n.type === "image" || n.type === "imageReference") cuts.push({ from, to: from + 1, text: "" }); // the "!"
+    if (n.type === "html") cuts.push({ from, to, text: markdown.slice(from, to).replace(MEDIA_TAG, "&lt;") });
+    n.children?.forEach(visit);
+  };
+  visit(parseMarkdown(markdown) as Node);
+  let out = markdown;
+  for (const c of cuts.sort((a, b) => b.from - a.from)) out = out.slice(0, c.from) + c.text + out.slice(c.to);
+  return out;
+}
+
+/**
+ * Every Telegram message, streamed or finished, leaves through the adapter's one request function:
+ * file names as code, and nothing that makes Telegram open an address.
+ */
+export function safeTelegramText<D extends { adapter: object }>(definition: D): D {
+  type Send = (method: string, payload?: { text?: string; rich_message?: { markdown?: string } }, request?: unknown) => Promise<unknown>;
   const adapter = definition.adapter as { telegramFetch: Send };
   const send = adapter.telegramFetch.bind(adapter);
   adapter.telegramFetch = (method, payload, request) => {
     const rich = payload?.rich_message;
-    return send(method, rich?.markdown ? { ...payload, rich_message: { ...rich, markdown: codeFileNames(rich.markdown) } } : payload, request);
+    if (rich?.markdown) return send(method, { ...payload, rich_message: { ...rich, markdown: codeFileNames(withoutMedia(rich.markdown)) } }, request);
+    if (method === "sendMessage" || (method === "editMessageText" && payload?.text !== undefined)) return send(method, { ...payload, ...NO_PREVIEW }, request);
+    return send(method, payload, request);
   };
   return definition;
 }

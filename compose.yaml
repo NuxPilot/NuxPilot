@@ -12,6 +12,8 @@ services:
       NUXPILOT_URL: ${NUXPILOT_URL:-}
       # "off" stops looking for new versions.
       NUXPILOT_UPDATE_CHECK: ${NUXPILOT_UPDATE_CHECK:-}
+      # "allow" lets skills and connectors open addresses on your own network. See the guide first.
+      NUXPILOT_HOME_NETWORK: ${NUXPILOT_HOME_NETWORK:-}
     volumes:
       - nuxpilot-data:/data
     cap_drop: [ALL]

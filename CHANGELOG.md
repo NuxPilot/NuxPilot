@@ -17,6 +17,9 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 - New skills are first tested without your secrets. Read the code, then press **Run tests again**.
 - Telegram: an approval shows everything the tool would be sent.
 - A key without **Chat** can schedule reminders, but no longer tasks.
+- Telegram, Slack and Discord: links in Pilot's messages have no preview card, because making one opens the address.
+- Strangers messaging Pilot can no longer keep you from getting a code to link an account.
+- Docker: skills and connectors can't open addresses on your home network unless you [allow it](docs/user/22-docker.md#safety), and behind a proxy one visitor's wrong passwords no longer lock everyone out.
 
 ## 0.9.0 (2026-12-29)
 

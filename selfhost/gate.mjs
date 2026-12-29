@@ -2,6 +2,7 @@
 // /cdn-cgi/ (stored data, fake mail, scheduled runs), which must never be reachable, and Workers
 // trust the cf-* headers that Cloudflare's network would set.
 import { createServer, request } from "node:http";
+import { isIP } from "node:net";
 
 /** The path to forward, or null when it must be refused. */
 export function safePath(raw) {
@@ -30,9 +31,19 @@ export function safeHeaders(headers, ip) {
   return out;
 }
 
-export function startGate({ port, target }) {
+/**
+ * Who is asking. Behind a proxy or tunnel every visitor arrives from the proxy's address, so a
+ * stranger's wrong passwords would lock the owner out: take the last address in X-Forwarded-For,
+ * the one the proxy itself added. A visitor can only write the ones before it.
+ */
+export function visitor(req, behindProxy) {
+  const last = behindProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1).trim() : "";
+  return isIP(last) ? last : req.socket.remoteAddress;
+}
+
+export function startGate({ port, target, behindProxy = false }) {
   const forward = (req, path) =>
-    request({ host: target.hostname, port: target.port, method: req.method, path, headers: safeHeaders(req.headers, req.socket.remoteAddress) });
+    request({ host: target.hostname, port: target.port, method: req.method, path, headers: safeHeaders(req.headers, visitor(req, behindProxy)) });
 
   const server = createServer((req, res) => {
     const path = safePath(req.url);

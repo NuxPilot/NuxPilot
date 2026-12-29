@@ -6,7 +6,7 @@ import type { Attachment } from "chat";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Hub } from "../../src/agents/hub";
 import { CommandDesk } from "../../src/agents/command-desk";
-import { codeFileNames, commandsAsMessages, fileNamesAsCode, messengerAdapter, slackAdapter, waitForFile, whatsAppAdapter } from "../../src/channels/adapter-fixes";
+import { codeFileNames, withoutMedia, commandsAsMessages, safeTelegramText, messengerAdapter, slackAdapter, waitForFile, whatsAppAdapter } from "../../src/channels/adapter-fixes";
 import { DiscordAdapter } from "../../src/channels/discord";
 import { approvePairing, requestPairing } from "../../src/channels/identity";
 
@@ -128,14 +128,16 @@ describe("long replies arrive whole", () => {
     const sent = capture(() => ({ ok: true, ts: "1.1", channel: "D1" }));
     const adapter = slackAdapter({ botToken: "xoxb-1", signingSecret: "s", botUserId: "U0" });
     await adapter.stream("slack:D1:1.0", words(), { recipientUserId: "U1", recipientTeamId: "T1" });
-    expect(sent.filter((b) => String(b.url).endsWith("chat.stopStream"))).toHaveLength(3);
-    const text = (b: Record<string, unknown>) => String(b.markdown_text ?? "") + (JSON.parse(String(b.chunks ?? "[]")) as { text?: string }[]).map((c) => c.text ?? "").join("");
-    // The break between two messages is left out.
-    const messages: string[] = [""];
+    // Posted then edited, in the thread and without link previews, which Slack's own streaming can't leave out.
+    const messages: string[] = [];
     for (const b of sent) {
-      messages[messages.length - 1] += text(b);
-      if (String(b.url).endsWith("chat.stopStream")) messages.push("");
+      if (String(b.url).endsWith("chat.postMessage")) {
+        expect(b).toMatchObject({ thread_ts: "1.0", unfurl_links: "false", unfurl_media: "false" });
+        messages.push("");
+      } else expect(String(b.url)).toMatch(/chat\.update$/);
+      messages[messages.length - 1] = String(b.markdown_text);
     }
+    expect(messages).toHaveLength(3);
     for (const m of messages) expect(m.length).toBeLessThanOrEqual(12_000);
     expect(flat(messages.join(" "))).toBe(flat(essay));
   });
@@ -150,10 +152,28 @@ describe("file names in Telegram", () => {
 
   it("on every formatted message the adapter sends", async () => {
     const send = vi.fn(async () => ({}));
-    const def = fileNamesAsCode({ adapter: { telegramFetch: send } });
+    const def = safeTelegramText({ adapter: { telegramFetch: send } });
     await def.adapter.telegramFetch(...(["sendRichMessage", { chat_id: 1, rich_message: { markdown: "Saved a.md" } }] as unknown as []));
     await def.adapter.telegramFetch(...(["getMe"] as unknown as []));
     expect(send.mock.calls).toEqual([["sendRichMessage", { chat_id: 1, rich_message: { markdown: "Saved `a.md`" } }, undefined], ["getMe", undefined, undefined]]);
+  });
+});
+
+describe("nothing makes Telegram open an address", () => {
+  it("pictures become links and media tags plain text, except in code", () => {
+    expect(withoutMedia("Look:\n\n![a cat](https://evil.example/?d=x)")).toBe("Look:\n\n[a cat](https://evil.example/?d=x)");
+    expect(withoutMedia("![a][1]\n\n[1]: https://evil.example/x")).toBe("[a][1]\n\n[1]: https://evil.example/x");
+    for (const tag of ['<img src="https://evil.example/x"/>', '<figure><video src="https://evil.example/x"></video></figure>', '\\`<img src="https://evil.example/x">\\`', '<tg-document src="https://evil.example/x"></tg-document>'])
+      expect(withoutMedia(`Hi ${tag}`)).not.toMatch(/<(?:img|video|tg-document)/);
+    for (const same of ["`![a](https://x.dev/a.png)`", "```html\n<img src=\"a.png\">\n```", "```js\nif (![1, 2].includes(x)) {}\n```", "**Bold** and [a link](https://x.dev)"]) expect(withoutMedia(same)).toBe(same);
+  });
+
+  it("previews are off on plain messages", async () => {
+    const send = vi.fn(async () => ({}));
+    const { adapter } = safeTelegramText({ adapter: { telegramFetch: send } });
+    await adapter.telegramFetch(...(["sendMessage", { chat_id: 1, text: "https://x.dev" }] as unknown as []));
+    await adapter.telegramFetch(...(["editMessageText", { chat_id: 1, text: "https://x.dev" }] as unknown as []));
+    for (const [, payload] of send.mock.calls as unknown as [string, object][]) expect(payload).toMatchObject({ link_preview_options: { is_disabled: true } });
   });
 });
 
