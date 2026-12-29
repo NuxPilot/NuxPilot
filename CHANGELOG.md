@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.10.0 (2026-12-29)
+
 **New**
 - Settings → Security: change your password, see which devices are signed in, and sign them out.
 - Keys for other apps can have an end date. New ones last a year unless you choose otherwise.
