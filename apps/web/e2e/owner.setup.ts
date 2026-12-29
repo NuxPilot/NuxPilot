@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test as setup } from "@playwright/test";
 import { OWNER_FILE } from "./owner";
+import { AUTH_DIR, WEB } from "./slot.mjs";
 import { holdScripts } from "./slow-start";
 
 // A fresh instance sends everyone to /setup; the first account becomes the owner.
@@ -27,12 +28,12 @@ setup("create the owner through /setup", async ({ page, request }) => {
 
   // Sign-ups close once there is an owner.
   const second = await request.post("/api/auth/sign-up/email", {
-    headers: { origin: "http://localhost:8798" },
+    headers: { origin: WEB },
     data: { name: "Intruder", email: "intruder@e2e.test", password: "intruder-password-1" },
   });
   expect(second.status()).toBe(403);
 
-  mkdirSync("e2e/.auth", { recursive: true });
+  mkdirSync(AUTH_DIR, { recursive: true });
   writeFileSync(OWNER_FILE, JSON.stringify({ email, password, userId: me.user.id }));
-  await page.context().storageState({ path: "e2e/.auth/owner.json" });
+  await page.context().storageState({ path: `${AUTH_DIR}/owner.json` });
 });

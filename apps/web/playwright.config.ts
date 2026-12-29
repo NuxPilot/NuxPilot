@@ -1,11 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
+import { AUTH_DIR, RESULTS_DIR, WEB } from "./e2e/slot.mjs";
 
 // End-to-end tests against a throwaway local instance (e2e/serve.mjs): real Workers runtime,
 // D1, Durable Objects and UI, with a scripted model. Run with `pnpm test:e2e`.
-const WEB = "http://localhost:8798";
 
 export default defineConfig({
   testDir: "e2e",
+  outputDir: RESULTS_DIR,
   // One owner, one shared instance: run in order.
   workers: 1,
   fullyParallel: false,
@@ -28,7 +29,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        storageState: "e2e/.auth/owner.json",
+        storageState: `${AUTH_DIR}/owner.json`,
         // A fake microphone, allowed without a prompt, for the chat's mic button.
         permissions: ["microphone"],
         launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] },

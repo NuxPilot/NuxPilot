@@ -1,8 +1,9 @@
 import { expect, request as api, test } from "@playwright/test";
 import { gotoHydrated } from "./hydrated";
 import { owner } from "./owner";
+import { AUTH_DIR, WEB } from "./slot.mjs";
 
-const ORIGIN = "http://localhost:8798";
+const ORIGIN = WEB;
 /** Another device, signed in. */
 async function otherDevice(password = owner().password, userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Version/19.0 Safari/604.1") {
   const ctx = await api.newContext({ baseURL: ORIGIN, userAgent, extraHTTPHeaders: { origin: ORIGIN }, storageState: { cookies: [], origins: [] } });
@@ -50,7 +51,7 @@ test("changing the password signs out other devices and keeps this one", async (
     await expect(page.getByLabel("Current password")).toHaveValue("");
   }
   expect((await otherDevice()).ok).toBe(true);
-  await context.storageState({ path: "e2e/.auth/owner.json" });
+  await context.storageState({ path: `${AUTH_DIR}/owner.json` });
 });
 
 test("pages may only load NuxPilot's own things", async ({ page, request }) => {

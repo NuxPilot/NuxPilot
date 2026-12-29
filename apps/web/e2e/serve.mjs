@@ -13,15 +13,13 @@ import { createWriteStream, mkdirSync, readFileSync, rmSync, writeFileSync } fro
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-
-export const ENGINE_PORT = 8797;
-export const WEB_PORT = 8798;
+import { ENGINE_PORT, INSPECTOR_PORT, STATE_DIR, WEB_PORT } from "./slot.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
 const engineDir = join(root, "workers/engine");
 const webDir = join(root, "apps/web");
-const base = join(root, ".wrangler/e2e");
+const base = join(root, STATE_DIR);
 const state = join(base, "state");
 const config = join(base, "config");
 const logs = join(base, "logs");
@@ -73,7 +71,7 @@ function start(name, cwd, args, ready) {
   const child = spawn(process.execPath, wrangler(args), { cwd, env });
   children.push(child);
   return new Promise((resolveReady, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${name} did not start; see .wrangler/e2e/logs/${name}.log`)), 120_000);
+    const timer = setTimeout(() => reject(new Error(`${name} did not start; see ${STATE_DIR}/logs/${name}.log`)), 120_000);
     const onData = (buf) => {
       const text = buf.toString();
       log.write(text);
@@ -87,7 +85,7 @@ function start(name, cwd, args, ready) {
     child.stderr.on("data", onData);
     child.on("exit", (code) => {
       clearTimeout(timer);
-      reject(new Error(`${name} exited (${code}); see .wrangler/e2e/logs/${name}.log`));
+      reject(new Error(`${name} exited (${code}); see ${STATE_DIR}/logs/${name}.log`));
     });
   });
 }
@@ -108,14 +106,14 @@ try {
   await start(
     "engine",
     engineDir,
-    ["dev", "-c", "wrangler.e2e.json", "--port", String(ENGINE_PORT), "--inspector-port", "9337", "--persist-to", state,
+    ["dev", "-c", "wrangler.e2e.json", "--port", String(ENGINE_PORT), "--inspector-port", String(INSPECTOR_PORT), "--persist-to", state,
       "--var", "FAKE_MODEL:1", "--var", "CREDENTIALS_KEY_CURRENT:1", "--var", `CREDENTIALS_KEY_V1:${secret()}`],
     /Ready on/,
   );
   await start(
     "web",
     webDir,
-    ["dev", "--port", String(WEB_PORT), "--inspector-port", "9338", "--persist-to", state,
+    ["dev", "--port", String(WEB_PORT), "--inspector-port", String(INSPECTOR_PORT + 1), "--persist-to", state,
       "--var", `BETTER_AUTH_SECRET:${secret()}`, "--var", `BETTER_AUTH_URL:http://localhost:${WEB_PORT}`],
     /Ready on/,
   );

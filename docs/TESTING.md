@@ -28,7 +28,7 @@ To check that files don't depend on each other's order: `npx vitest run --projec
 
 - **State:** `.wrangler/e2e/` (D1, Durable Objects, logs), wiped on every run. It has its own wrangler config folder, so it has its own dev registry, apart from your `pnpm dev` servers.
 - **Ports:** engine 8797, web 8798 (inspectors 9337 and 9338). It can run while the normal dev servers on 8787 and 8788 are up.
-- **The engine** runs from a generated `workers/engine/wrangler.e2e.json` (gitignored), which is `wrangler.jsonc` without `ai` and `browser` (both need Cloudflare's remote services) and `otlp`. Without the AI binding, `web_search` and `web_fetch` aren't offered and the browser tool isn't tested.
+- **The engine** runs from a generated `workers/engine/wrangler.e2e.json` (gitignored), which is `wrangler.jsonc` without `ai` and `browser` (both need Cloudflare's remote services) and `otlp`. Without them, `web_fetch` and the browser tool aren't offered, so they aren't tested.
 - **The model** is `src/models/fake.ts`, switched on with `--var FAKE_MODEL:1`. It is never set in a `wrangler.jsonc`, and a unit test fails if it is.
   - It answers `Fake reply: <the owner's first line>`.
   - An owner message can script tool calls: `[tool:read {"path":"/workspace/a.md"}] [tool:set_context {"label":"memory","content":"x","action":"append"}]` calls them in order. It then answers `Fake reply: done (<each tool: its result>)`, so a test can see what ran and what was blocked.
@@ -37,6 +37,7 @@ To check that files don't depend on each other's order: `npx vitest run --projec
   - Structured answers (research) get a sample that fits the schema. `[plain answer]` makes the model answer in plain text first; `[always plain answer]` every time.
 - **Secrets** (credentials key, auth secret) are random per run.
 - **The owner** is created by the `setup` project through the real `/setup` page. Its session is saved to `e2e/.auth/` (gitignored) for the other tests.
+- **Faster:** after a build, run parts side by side, each with its own `E2E_SLOT` (its own ports and data), for example `E2E_SLOT=1 npx playwright test --shard=1/4`, `E2E_SLOT=2 … --shard=2/4` and so on. Four at once is enough: more makes slow pages time out. For the self-hosted server: `E2E_SLOT=1 node e2e/selfhost.mjs --shard=1/4`.
 - If it fails, look at `apps/web/test-results/` (screenshots, traces: `npx playwright show-trace …`) and `.wrangler/e2e/logs/engine.log` and `web.log`. In CI the tests run in two halves (`--shard`), and these are uploaded as `e2e-report-1` and `e2e-report-2`.
 
 What it covers now:
