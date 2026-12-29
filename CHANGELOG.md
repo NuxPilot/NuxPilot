@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.9.0 (2026-12-29)
+
 **New**
 - NuxPilot has its own logo, colours and fonts, in the app, its icons and the files you export. If you installed it on your phone, the old icon can stay until you remove it and add it again.
 
