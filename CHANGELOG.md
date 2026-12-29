@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.11.0 (2026-12-29)
+
 **New**
 - Pilot can use your ChatGPT Plus or Pro plan instead of an API key: Settings → Model → OpenAI → My ChatGPT plan. A free ChatGPT account doesn't work. See [Models](docs/user/04-models.md#use-your-chatgpt-plan).
 
