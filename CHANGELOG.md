@@ -4,6 +4,10 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+**Fixed**
+- Docker: Pilot can search the web. It was never given the search tool there, even with Firecrawl connected.
+- Docker: model settings no longer offer Cloudflare's models, and Pilot no longer tries a browser. Neither works there.
+
 ## 0.10.1 (2026-12-29)
 
 **Changed**

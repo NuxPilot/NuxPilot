@@ -19,6 +19,8 @@ const props = defineProps<{
   /** Every saved profile: a key saved for one job can be used for the others. */
   profiles: Profile[];
   workersAiItems: { label: string; value: string; description: string }[];
+  /** False on a self-hosted copy: nothing that goes through Cloudflare works there. */
+  cloudflare: boolean;
   /** Fetches the saved profiles again. A prop, not an event, because saving has to wait for it. */
   reload: () => Promise<void>;
 }>();
@@ -51,12 +53,15 @@ const manual = ref(false);
 const info = computed(() => makerInfo(form.maker));
 const direct = computed(() => form.maker !== "cloudflare" && form.route === "direct_byok");
 
+const makers = computed(() => (props.cloudflare ? MAKERS : MAKERS.filter((m) => m.value !== "cloudflare" && m.value !== "other")));
 const routes = computed(() => [
   ...(form.maker === "other"
     ? []
     : [{ value: "direct_byok", label: `My own ${info.value.label} key`, description: `You pay ${info.value.label}. The key is encrypted and kept in NuxPilot.` }]),
-  { value: "gateway_catalog", label: "Cloudflare credits", description: "No other account needed. Buy credits in the Cloudflare dashboard: AI → AI Gateway → Credits." },
-  { value: "gateway_byok", label: "A key I stored in Cloudflare", description: "For a key you added in the Cloudflare dashboard: AI → AI Gateway → Provider keys." },
+  ...(props.cloudflare ? [
+    { value: "gateway_catalog", label: "Cloudflare credits", description: "No other account needed. Buy credits in the Cloudflare dashboard: AI → AI Gateway → Credits." },
+    { value: "gateway_byok", label: "A key I stored in Cloudflare", description: "For a key you added in the Cloudflare dashboard: AI → AI Gateway → Provider keys." },
+  ] : []),
 ]);
 
 /** The key already saved for this maker, here or on another tab. */
@@ -161,6 +166,13 @@ function pickRoute(route: Route) {
   sourceChanged();
 }
 
+/** Self-hosted: leave a choice that needs Cloudflare (nothing saved yet, or a restored backup). */
+function onlyWhatWorks() {
+  if (props.cloudflare) return;
+  if (!makers.value.some((m) => m.value === form.maker)) pickMaker("deepseek");
+  else if (!routes.value.some((r) => r.value === form.route)) pickRoute("direct_byok");
+}
+
 watch(
   saved,
   (p, before) => {
@@ -175,9 +187,12 @@ watch(
       outputUsdPerMtok: p?.outputUsdPerMtok ?? undefined,
     });
     if (before !== undefined) void loadModels();
+    onlyWhatWorks();
   },
   { immediate: true },
 );
+// The page learns this a moment after it opens.
+watch(() => props.cloudflare, onlyWhatWorks);
 
 const priceNote = computed(() => {
   if (form.maker === "cloudflare") return "Prices come from Cloudflare automatically.";
@@ -219,17 +234,20 @@ async function saveModel() {
   }
 }
 
+/** Without a default to go back to, the model is simply removed. */
+const removes = computed(() => props.optional || !props.cloudflare);
+
 async function resetModel() {
   const ok = await dialogs.confirm({
-    title: props.optional ? "Remove this model?" : "Reset to the default model?",
-    description: `${props.optional ? props.whenEmpty ?? "" : "Chats go back to the built-in Workers AI model."} Any API key stored for this model is deleted.`,
-    confirmLabel: props.optional ? "Remove" : "Reset",
+    title: removes.value ? "Remove this model?" : "Reset to the default model?",
+    description: `${props.optional ? props.whenEmpty ?? "" : props.cloudflare ? "Chats go back to the built-in Workers AI model." : "Chats stop working until you choose another one."} Any API key stored for this model is deleted.`,
+    confirmLabel: removes.value ? "Remove" : "Reset",
     danger: true,
   });
   if (!ok) return;
   await $fetch(`/api/settings/models/${props.role}`, { method: "DELETE" });
   await reloadProfiles();
-  dialogs.ok(props.optional ? "Removed" : "Reset to the default model");
+  dialogs.ok(removes.value ? "Removed" : "Reset to the default model");
 }
 
 async function runTest() {
@@ -250,7 +268,7 @@ async function runTest() {
 <template>
   <UPageCard :description="description" variant="naked" orientation="horizontal" class="mb-2">
     <UBadge
-      :label="saved ? `${saved.model}` : optional ? 'Not set' : 'Built-in default'"
+      :label="saved ? `${saved.model}` : removes ? 'Not set' : 'Built-in default'"
       :icon="saved?.keyHint ? 'i-lucide-key-round' : 'i-lucide-cpu'"
       color="neutral"
       variant="subtle"
@@ -263,7 +281,7 @@ async function runTest() {
       <URadioGroup
         :model-value="form.maker"
         legend="Whose model?"
-        :items="MAKERS"
+        :items="makers"
         variant="card"
         indicator="hidden"
         :ui="{ fieldset: 'grid grid-cols-2 sm:grid-cols-3 gap-2', item: 'w-full' }"
@@ -364,7 +382,7 @@ async function runTest() {
       <div class="flex flex-wrap gap-2">
         <UButton type="submit" label="Save and test" :loading="busy" />
         <UButton v-if="saved || !optional" label="Test current" color="neutral" variant="outline" :loading="testing" :disabled="busy" @click="runTest" />
-        <UButton v-if="saved" :label="optional ? 'Remove' : 'Reset to default'" color="neutral" variant="ghost" :disabled="busy" @click="resetModel" />
+        <UButton v-if="saved" :label="removes ? 'Remove' : 'Reset to default'" color="neutral" variant="ghost" :disabled="busy" @click="resetModel" />
       </div>
     </UForm>
   </UPageCard>

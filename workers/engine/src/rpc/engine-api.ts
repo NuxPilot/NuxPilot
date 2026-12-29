@@ -289,6 +289,11 @@ export class EngineApi extends WorkerEntrypoint<Env> {
     return { ...row, apiKey };
   }
 
+  /** False on a self-hosted copy, where models that go through Cloudflare can't work. */
+  async hasCloudflareModels(): Promise<boolean> {
+    return !!this.env.AI;
+  }
+
   /**
    * Workers AI chat models that can call tools (the assistant needs tools), straight from the
    * binding's catalog, so the Model settings page suggests ids that exist today.

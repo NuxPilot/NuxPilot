@@ -6,10 +6,12 @@ definePageMeta({ title: "Model settings" });
 
 const assistant = useAssistantName();
 
-const { data: catalog } = await useFetch<{ workersAi: { id: string; name: string; description: string }[] }>("/api/settings/models/catalog", {
+const { data: catalog } = await useFetch<{ workersAi: { id: string; name: string; description: string }[]; cloudflare: boolean }>("/api/settings/models/catalog", {
   server: false,
-  default: () => ({ workersAi: [] }),
+  default: () => ({ workersAi: [], cloudflare: true }),
 });
+/** A self-hosted copy has no Cloudflare models: titles use the chat model there. */
+const cloudflare = computed(() => catalog.value?.cloudflare !== false);
 const workersAiItems = computed(() => (catalog.value?.workersAi ?? []).map((m) => ({ label: m.id, value: m.id, description: m.description })));
 
 interface Fallback { at: string; from: string; to: string; reason: string }
@@ -34,8 +36,8 @@ const ROLES = computed(() => [
     value: "background",
     label: "Background",
     optional: true,
-    whenEmpty: "Chat titles use the built-in Workers AI model; research and the nightly review use the chat model.",
-    description: `Work you don't watch: chat titles, research jobs and the nightly review of ${assistant.value}'s mistakes. A cheaper model here saves money. Empty: titles use the built-in Workers AI model, research and the review use the chat model.`,
+    whenEmpty: cloudflare.value ? "Chat titles use the built-in Workers AI model; research and the nightly review use the chat model." : "Uses the chat model.",
+    description: `Work you don't watch: chat titles, research jobs and the nightly review of ${assistant.value}'s mistakes. A cheaper model here saves money. ${cloudflare.value ? "Empty: titles use the built-in Workers AI model, research and the review use the chat model." : "Empty: all of it uses the chat model."}`,
   },
   {
     value: "background_fallback",
@@ -89,6 +91,7 @@ const tabs = computed(() =>
     :saved="byRole(current.value)"
     :profiles="data?.profiles ?? []"
     :workers-ai-items="workersAiItems"
+    :cloudflare="cloudflare"
     :reload="refresh"
   />
 </template>

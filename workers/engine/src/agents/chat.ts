@@ -80,6 +80,11 @@ const SYSTEM_PROMPT = `You are a capable personal assistant working for one pers
 - In the browser, never submit a form, buy, book, post, send a message or change an account setting unless the owner asked for exactly that in this chat. Never type passwords, card numbers or one-time codes: if a site needs signing in, ask the owner to do it themselves from the Browser section in Settings, then carry on.
 - If a page in the browser answers 403 with the header cf-mitigated: guardrails, the owner has limited which sites the browser may open. Don't try another way round: tell them which site was blocked and that they can allow it in Settings → Browser.`;
 
+/** A self-hosted copy has no page reader and no browser, which the prompt above talks about. */
+const NOT_HERE = `
+
+This NuxPilot is self-hosted by the owner, and there you have no web_fetch and no browser. Answer from what web_search returns and cite its addresses; say so when a result is too short to be sure. Ignore what is said above about those two tools.`;
+
 /**
  * One conversation. A facet of the owner's `Hub` (path /agents/hub/<userId>/sub/chat/<id>),
  * so `parentPath[0].name` is the owner's user id. Shares the hub's workspace; memory and custom
@@ -193,7 +198,7 @@ export class Chat extends Think<Env> {
   }
 
   getSystemPrompt() {
-    return SYSTEM_PROMPT;
+    return this.env.AI || this.env.BROWSER ? SYSTEM_PROMPT : SYSTEM_PROMPT + NOT_HERE;
   }
 
   configureContext(): ContextConfig[] {
@@ -332,9 +337,11 @@ export class Chat extends Think<Env> {
     return {
       ...(this.unattended ? {} : { ...taskTools(ctx), delegate: delegateTool(ctx), ...forgeTools(ctx) }),
       ...(this.env.AI || isFakeModel(this.env) ? { generate_image: imageTool(ctx) } : {}),
-      browser: hubBrowserTool(ctx),
-      // Both need the Workers AI binding; without it (the e2e instance) chat still works without them.
-      ...(this.env.AI ? { web_search: ownerSearchTool(() => parentHub(this)), web_fetch: webFetchTool({ binding: headingsKept(this.env.AI) }) } : {}),
+      // The hub picks what searches: Cloudflare, Firecrawl or the free sources. So it works anywhere.
+      web_search: ownerSearchTool(() => parentHub(this)),
+      // These need Cloudflare: a self-hosted copy has neither (see NOT_HERE).
+      ...(this.env.AI ? { web_fetch: webFetchTool({ binding: headingsKept(this.env.AI) }) } : {}),
+      ...(this.env.BROWSER ? { browser: hubBrowserTool(ctx) } : {}),
       ...workspaceTools(ctx),
       delete: deleteTool(ctx, this.workspace),
     };
