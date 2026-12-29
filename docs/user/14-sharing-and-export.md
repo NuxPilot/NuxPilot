@@ -27,6 +27,8 @@ Press **Export** in the chat header, or on a file such as a research report:
 | **Open printable page** | A clean page in a new tab, to print or save from your browser |
 | **Send to me** → **Email** / **Telegram** | The file, sent to your own email address or your linked Telegram |
 
+Pictures from other websites are exported as links.
+
 **Send to me** only lists places that are set up. If none are, it offers **Set up email or Telegram**.
 
 On a project page, **Whole project** → **Download zip** gives one zip with the project's files, chats, and the sources its research cited (as JSON and BibTeX, for reference managers).

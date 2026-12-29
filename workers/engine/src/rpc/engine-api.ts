@@ -63,6 +63,11 @@ export class EngineApi extends WorkerEntrypoint<Env> {
     };
   }
 
+  /** Devices were signed out: close every open connection to the owner's hub. */
+  async disconnectClients(userId: string): Promise<void> {
+    await (await getAgentByName(this.env.Hub, userId)).disconnectClients();
+  }
+
   async saveCredential(input: SaveCredentialInput): Promise<{ id: string; hint: string }> {
     const secret = input.secret.trim();
     if (!secret) throw new Error("Secret is empty");

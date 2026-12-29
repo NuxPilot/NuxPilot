@@ -16,7 +16,7 @@ const { data } = await useFetch<{ error?: string; name?: string; returnsTo?: str
 const SCOPES: { value: Scope; label: string; description: string }[] = [
   { value: "chat", label: "Chat", description: "Ask the assistant things and have it do them." },
   { value: "read", label: "Read", description: "Search and read your past chats, files, memory and tasks." },
-  { value: "write", label: "Write", description: "Save facts to memory, write files, schedule reminders and tasks." },
+  { value: "write", label: "Write", description: "Save facts to memory, write files and schedule reminders (and tasks, with Chat)." },
 ];
 const scopes = ref<Scope[]>([]);
 watch(data, (d) => (scopes.value = [...(d?.asked ?? ["chat", "read"])]), { immediate: true });

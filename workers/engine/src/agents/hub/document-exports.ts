@@ -118,8 +118,8 @@ export class DocumentExports extends HubService {
           "content-disposition": `${inline ? "inline" : "attachment"}; filename="${out.fileName.replace(/[^\w.-]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(out.fileName)}`,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
-          // Exported HTML is served from the app's origin: no scripts, no outside requests but images.
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; sandbox",
+          // Exported HTML is served from the app's origin: no scripts, no outside requests.
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
         },
       });
     } catch (err) {

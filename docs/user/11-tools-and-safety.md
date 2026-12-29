@@ -38,12 +38,15 @@ Once Pilot has read outside content during a reply, that reply is **tainted**. F
 - write skills
 - delete files, unless your message plainly named the file
 - use connector tools that change things without asking you
+- open a web address it wasn't shown. It can open addresses from your messages, search results and pages or files it read, a few well-known public sites such as Wikipedia and GitHub, and, in the browser, the sites on your own list. This makes it much harder for a page to trick Pilot into sending your details out inside an address.
 
 If Pilot tries, the chat shows the step as **blocked for safety**. Pilot usually asks you instead. To go ahead, just confirm in your next message ("yes, save that"): your message starts a clean reply where it's allowed.
 
 Two things go through without a second yes:
 - **Deleting a file you named**, with its ending: "delete notes/old.md". "Delete the old spreadsheet" may still need a yes, because Pilot has to work out which file you mean.
 - **Proposing a skill after testing its code**, as long as the code didn't read a web page, a file or a chat. You still approve the skill itself.
+
+**Pictures from other websites** appear in chats as links, not pictures, because loading one also tells that website something. Pictures Pilot makes, and ones in your files, show as usual.
 
 This check is always on, whatever your tool rules say. Pilot is also told never to type passwords or codes into websites, and never to submit, buy, post or send things unless you asked for exactly that.
 
@@ -52,6 +55,6 @@ This check is always on, whatever your tool rules say. Pilot is also told never 
 | Where | Tools that need approval |
 |---|---|
 | Web chat | Approval card with Approve and Deny |
-| Telegram | Approve and Deny buttons for connector tools |
+| Telegram | Approve and Deny buttons for connector tools, under everything the tool would be sent. If that's too long for Telegram, Pilot suggests the web app. |
 | Other messaging apps, email | Not offered. Pilot suggests the web app. |
 | Scheduled tasks, research, helpers | Not offered (nobody is there to approve) |

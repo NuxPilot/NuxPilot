@@ -17,13 +17,13 @@ Pilot tries the service, writes the skill with test cases ("fixtures"), runs the
 Press **Review** on the waiting version. You see:
 - Pilot's note about what it does.
 - **Permissions**: the websites (hosts) its code may contact, and any secrets it needs. Anything new compared with the current version is highlighted.
-- Each test's input and result.
+- Each test's input and result. If the skill uses secrets, the first tests ran **without** them, because you hadn't seen the code yet, so some may show as failed. Read the files, then press **Run tests again**.
 - Every file, shown as changes against the current version.
 
 Then:
 - **Approve**: the skill (or new version) becomes active, in every chat, from your next message. Approve isn't possible while any test fails. If the version adds new hosts or secrets, you confirm them first.
 - **Reject**: throw the version away.
-- **Run tests again**: for example, after adding a secret it needs.
+- **Run tests again**: tests the skill with your secrets. Press it once you've read the code, or after adding a secret it needs.
 
 A newer proposal for the same skill replaces an older waiting one.
 

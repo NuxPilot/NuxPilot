@@ -186,7 +186,8 @@ function describe(s: LearningSignal): string {
               <p v-else-if="p.type === 'memory_prune'" class="text-sm font-mono bg-elevated rounded px-2 py-1 break-words">{{ p.payload.line }}</p>
               <p v-else class="text-sm">
                 <span class="font-medium">{{ p.payload.skill }}</span> v{{ p.payload.version }}: {{ p.payload.note }}
-                <span class="text-success"> · {{ p.payload.passed }} tests passed</span>
+                <span v-if="p.payload.needsSecrets" class="text-warning"> · some tests need your secrets: run them on the Skills page first</span>
+                <span v-else class="text-success"> · {{ p.payload.passed }} tests passed</span>
                 <ULink to="/skills" class="text-primary ml-1">Review the code in Skills</ULink>
               </p>
               <p class="text-sm text-muted break-words">{{ p.why }}</p>

@@ -150,8 +150,17 @@ export function mcpToolDefs(assistant: string): McpToolDef[] {
 
 /** The tools this key may see: its scopes, minus tools the owner set to Ask first or Off. */
 export function toolsFor(assistant: string, scopes: readonly AccessScope[], rules: ToolRules): McpToolDef[] {
-  return mcpToolDefs(assistant).filter((t) => scopes.includes(t.scope) && !(t.rule && rules[t.rule]));
+  const tools = mcpToolDefs(assistant).filter((t) => scopes.includes(t.scope) && !(t.rule && rules[t.rule]));
+  // A task runs later as the assistant itself, with its web, files and skills: that is chatting.
+  return scopes.includes("chat") ? tools : tools.map((t) => (t.name === "schedule" ? remindersOnly(t) : t));
 }
+
+const remindersOnly = (t: McpToolDef): McpToolDef => ({
+  ...t,
+  title: "Schedule a reminder",
+  description: "Schedule a reminder for later: its text is sent as it is. Give repeat OR at. Times are in the owner's timezone. (Scheduling a task needs a key that may also chat.)",
+  inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, kind: { type: "string", enum: ["reminder"] }, text: str("The reminder's words", { maxLength: 4000 }) } },
+});
 
 export function listedTool(t: McpToolDef) {
   return {

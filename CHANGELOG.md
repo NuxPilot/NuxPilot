@@ -4,6 +4,20 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+**New**
+- Settings → Security: change your password, see which devices are signed in, and sign them out.
+- Keys for other apps can have an end date. New ones last a year unless you choose otherwise.
+
+**Security**
+- Email: stricter checks on who a message is from. Pilot must be in **To** (not Cc), and ignores mail over a day old or sent twice. Another address of yours is added by emailing a code from it.
+- Discord: Pilot answers only in your own direct messages with it, not in group chats or other people's DMs.
+- A message waiting behind yours can no longer be answered as if you had written it.
+- After reading outside content, Pilot opens only web addresses it was shown, so a page can't trick it into sending your details out inside one.
+- Pictures from other websites show as links, in chats and exports, and pages can't load anything from other websites.
+- New skills are first tested without your secrets. Read the code, then press **Run tests again**.
+- Telegram: an approval shows everything the tool would be sent.
+- A key without **Chat** can schedule reminders, but no longer tasks.
+
 ## 0.9.0 (2026-12-29)
 
 **New**

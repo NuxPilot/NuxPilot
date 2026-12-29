@@ -1,8 +1,9 @@
-import { createDb } from "@nuxpilot/db";
+import { createDb, writeAudit } from "@nuxpilot/db";
 import { env } from "cloudflare:workers";
 import { defineHandler, HTTPError } from "nitro/h3";
 import { createAuth, getOwnerId, isLocalHost } from "../../utils/auth";
 import { workerRequest } from "../../utils/engine";
+import { dropConnections } from "../../utils/sessions";
 
 /**
  * better-auth endpoints. Sign-up is gated here: it is only possible while no owner exists, and
@@ -22,8 +23,26 @@ export default defineHandler(async (event) => {
       }
     }
   }
-  return createAuth(req).handler(req);
+  const res = await createAuth(req).handler(req);
+  const change = CHANGES[url.pathname.slice("/api/auth".length)];
+  if (change && res.ok) {
+    const db = createDb(env.DB);
+    const userId = await getOwnerId(db);
+    if (userId) {
+      await writeAudit(db, { userId, action: change });
+      // The page asks for other devices to be signed out with it.
+      if (change === "password.changed") await dropConnections(userId);
+    }
+  }
+  return res;
 });
+
+/** Changes to how the owner signs in, for the audit log. */
+const CHANGES: Record<string, string> = {
+  "/change-password": "password.changed",
+  "/passkey/verify-registration": "passkey.added",
+  "/passkey/delete-passkey": "passkey.removed",
+};
 
 /** Constant-time comparison (hash first so lengths match). */
 async function tokensMatch(a: string, b: string) {

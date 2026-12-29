@@ -1,5 +1,5 @@
 import { createDb, schema } from "@nuxpilot/db";
-import { and, count, eq, gt, lte } from "drizzle-orm";
+import { and, count, eq, gt, lte, ne } from "drizzle-orm";
 
 /**
  * Who may talk to the assistant over a messenger. Only accounts linked to a user get a turn.
@@ -86,8 +86,9 @@ export async function requestPairing(env: Env, sender: Sender, now = Date.now())
     return { code: existing.code, expiresAt: existing.expiresAt.getTime() };
   }
 
-  const [pending] = await db.select({ n: count() }).from(t);
-  if ((pending?.n ?? 0) >= MAX_PENDING) return { limited: true };
+  // The owner's own email addresses (requestEmail) don't take a stranger's place, or need one.
+  const [pending] = await db.select({ n: count() }).from(t).where(ne(t.platform, "email"));
+  if (sender.platform !== "email" && (pending?.n ?? 0) >= MAX_PENDING) return { limited: true };
 
   // Unique among pending requests, so entering a code links exactly one account.
   let code = randomCode();
@@ -116,7 +117,8 @@ export async function approvePairing(env: Env, userId: string, code: string, now
   const db = createDb(env.DB);
   const t = schema.pairingRequests;
   const request = await db.query.pairingRequests.findFirst({
-    where: and(eq(t.code, normalizeCode(code)), gt(t.expiresAt, new Date(now))),
+    // An email address is confirmed by mail from it (confirmEmail), never by typing its code here.
+    where: and(eq(t.code, normalizeCode(code)), gt(t.expiresAt, new Date(now)), ne(t.platform, "email")),
   });
   if (!request) return { ok: false, reason: "invalid" };
 
@@ -162,7 +164,7 @@ export async function unlinkIdentity(env: Env, userId: string, id: string): Prom
 export async function listPending(env: Env, now = Date.now()) {
   const t = schema.pairingRequests;
   const rows = await createDb(env.DB).query.pairingRequests.findMany({
-    where: gt(t.expiresAt, new Date(now)),
+    where: and(gt(t.expiresAt, new Date(now)), ne(t.platform, "email")),
     orderBy: (r, { desc }) => [desc(r.createdAt)],
   });
   return rows.map((r) => ({
@@ -173,7 +175,42 @@ export async function listPending(env: Env, now = Date.now()) {
   }));
 }
 
-/** Link an account directly, without a code (the owner adding one of their own email addresses). */
+export interface PendingEmail {
+  address: string;
+  code: string;
+  expiresAt: number;
+}
+
+/** Email addresses the owner is adding: each works once a mail from it brings its code. */
+export async function listPendingEmails(env: Env, now = Date.now()): Promise<PendingEmail[]> {
+  const t = schema.pairingRequests;
+  const rows = await createDb(env.DB).query.pairingRequests.findMany({ where: and(gt(t.expiresAt, new Date(now)), eq(t.platform, "email")) });
+  return rows.map((r) => ({ address: r.platformUserId, code: r.code, expiresAt: r.expiresAt.getTime() }));
+}
+
+/** The code a mail from `address` must bring, so a mistyped address never lets a stranger in. */
+export async function requestEmail(env: Env, userId: string, address: string): Promise<PendingEmail | { linked: "here" | "elsewhere" }> {
+  const already = await findIdentity(env, "email", address);
+  if (already) return { linked: already.userId === userId ? "here" : "elsewhere" };
+  const r = await requestPairing(env, { platform: "email", platformUserId: address, display: address });
+  if ("limited" in r) throw new Error("Try again later.");
+  return { address, ...r };
+}
+
+/** Links `address` when `code` is the one it was given. A wrong code ends the request: no second guess. */
+export async function confirmEmail(env: Env, userId: string, address: string, code: string, now = Date.now()): Promise<boolean> {
+  const t = schema.pairingRequests;
+  const [request] = await createDb(env.DB).delete(t).where(and(eq(t.platform, "email"), eq(t.platformUserId, address))).returning();
+  if (!request || request.code !== code || request.expiresAt.getTime() <= now) return false;
+  return (await linkDirect(env, userId, { platform: "email", platformUserId: address, display: address })).ok;
+}
+
+export async function cancelEmail(env: Env, address: string): Promise<void> {
+  const t = schema.pairingRequests;
+  await createDb(env.DB).delete(t).where(and(eq(t.platform, "email"), eq(t.platformUserId, address)));
+}
+
+/** Link an account directly, without a code (the owner's account address, which they signed up with). */
 export async function linkDirect(env: Env, userId: string, sender: Sender): Promise<ApproveResult> {
   const already = await findIdentity(env, sender.platform, sender.platformUserId);
   if (already) {

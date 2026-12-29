@@ -238,7 +238,7 @@ describe("/stop while a reply is running", () => {
       const desk = await hub.subAgent(CommandDesk, "commands:whatsapp");
       let text = "";
       const callback = { onStart: async () => {}, onEvent: async (j: string) => void (text += (JSON.parse(j) as { delta?: string }).delta ?? ""), onDone: async () => {}, onError: async () => {} };
-      await desk.chatWithMessengerContext("", callback as never, { messengerId: "whatsapp", message: { text: "/stop" }, skipped: [{ text: "write an essay" }] } as never);
+      await desk.chatWithMessengerContext("", callback as never, { messengerId: "whatsapp", message: { text: "/stop", author: { userId: "1" } }, skipped: [{ text: "write an essay", author: { userId: "1" } }] } as never);
       expect(text).toBe("Stopped.");
     });
   });

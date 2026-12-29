@@ -2,7 +2,7 @@
 definePageMeta({ title: "API & MCP" });
 
 type Scope = "chat" | "read" | "write";
-interface KeyView { id: string; name: string; scopes: Scope[]; hint: string; viaApp: boolean; createdAt: number; lastUsedAt: number | null }
+interface KeyView { id: string; name: string; scopes: Scope[]; hint: string; viaApp: boolean; createdAt: number; lastUsedAt: number | null; expiresAt: number | null }
 
 const dialogs = useDialogs();
 const assistant = useAssistantName();
@@ -17,18 +17,25 @@ const apiBase = computed(() => `${origin.value}/v1`);
 const SCOPES: { value: Scope; label: string; hint: string }[] = [
   { value: "chat", label: "Chat", hint: "Talk to the assistant (the API, and the ask tool in MCP)." },
   { value: "read", label: "Read", hint: "Search and read past chats, files, memory and tasks." },
-  { value: "write", label: "Write", hint: "Save facts to memory, write files, schedule reminders and tasks." },
+  { value: "write", label: "Write", hint: "Save facts to memory, write files and schedule reminders. Scheduling tasks needs Chat too, as they run later with the assistant's tools." },
 ];
 const scopeLabel = (s: Scope) => SCOPES.find((x) => x.value === s)?.label ?? s;
 
-const form = reactive({ name: "", scopes: ["chat", "read"] as Scope[] });
+const form = reactive({ name: "", scopes: ["chat", "read"] as Scope[], days: 365 });
+const LIFETIMES = [
+  { value: 30, label: "30 days" },
+  { value: 90, label: "90 days" },
+  { value: 365, label: "1 year" },
+  { value: 0, label: "Until I remove it" },
+];
+const expired = (k: KeyView) => k.expiresAt !== null && k.expiresAt <= Date.now();
 const creating = ref(false);
 const newKey = ref<{ key: string; name: string } | null>(null);
 
 async function create() {
   creating.value = true;
   try {
-    const r = await $fetch<{ key: string; view: KeyView }>("/api/settings/keys", { method: "POST", body: { name: form.name, scopes: form.scopes } });
+    const r = await $fetch<{ key: string; view: KeyView }>("/api/settings/keys", { method: "POST", body: { name: form.name, scopes: form.scopes, days: form.days || null } });
     newKey.value = { key: r.key, name: r.view.name };
     form.name = "";
     await refresh();
@@ -115,6 +122,9 @@ const when = (ts: number | null) => (ts ? shortDateTime(ts) : "never");
       <UFormField label="What it can do">
         <UCheckboxGroup v-model="form.scopes" :items="SCOPES" value-key="value" label-key="label" description-key="hint" />
       </UFormField>
+      <UFormField label="Works for">
+        <USelect v-model="form.days" :items="LIFETIMES" class="w-48" />
+      </UFormField>
       <div><UButton type="submit" label="Make key" icon="i-lucide-key-round" :loading="creating" :disabled="!form.name.trim() || !form.scopes.length" /></div>
     </form>
     <UAlert v-if="newKey" color="success" variant="subtle" icon="i-lucide-key-round" :title="`Your key for ${newKey.name}`">
@@ -141,6 +151,7 @@ const when = (ts: number | null) => (ts ? shortDateTime(ts) : "never");
           </p>
           <p class="text-xs text-muted">
             {{ k.scopes.map(scopeLabel).join(", ") }} · made {{ when(k.createdAt) }} · last used {{ when(k.lastUsedAt) }}
+            <template v-if="k.expiresAt"> · <span :class="expired(k) ? 'text-error' : ''">{{ expired(k) ? "ended" : "works until" }} {{ shortDate(k.expiresAt) }}</span></template>
           </p>
         </div>
         <UButton label="Remove" size="sm" color="neutral" variant="ghost" @click="remove(k)" />

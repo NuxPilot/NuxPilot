@@ -295,6 +295,9 @@ export function forgeTools(ctx: ChatToolContext): ToolSet {
           const failures = r.report.results
             .filter((x) => !x.pass)
             .map((x) => `- ${x.name} (${x.script}): ${x.reason ?? ""}${x.error ? ` Error: ${x.error}` : ""}${x.output !== undefined ? ` Output: ${JSON.stringify(x.output).slice(0, 400)}` : ""}`);
+          if (failures.length && r.report.withoutSecrets) {
+            return `${head} Tests: ${r.report.passed} passed, ${r.report.failed} failed. They ran without the skill's secrets, which are only used once the owner has looked at the code, so tests that need one can't pass yet. Fix any failure that isn't about a missing key. Then tell the owner to add the secrets and press "Run tests again" on the Skills page:\n${failures.join("\n")}`;
+          }
           return failures.length
             ? `${head} Tests: ${r.report.passed} passed, ${r.report.failed} failed. It cannot be approved until they pass:\n${failures.join("\n")}`
             : `${head} All ${r.report.passed} tests passed. The owner can review and approve it on the Skills page.`;

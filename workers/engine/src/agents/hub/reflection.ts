@@ -111,9 +111,10 @@ export class Reflection extends HubService {
     if (!kept) return fail("the new version left out one of the skill's tests");
     if (draft.fixtures.length <= current.draft.fixtures.length) return fail("the new version had no test for the problem");
     const report = await this.hub.forge.testDraft(draft);
-    if (report.failed) return fail(`the new version failed ${report.failed} of ${report.results.length} tests`, report);
+    // Without its secrets a test that needs one can't pass: the owner runs those from the Skills page.
+    if (report.failed && !report.withoutSecrets) return fail(`the new version failed ${report.failed} of ${report.results.length} tests`, report);
     const row = this.hub.skillStore.addVersion(draft, report, "reflection", note);
-    this.hub.learning.addProposal({ id, runId, type: "skill_patch", payload: { skill: name, version: row.version, passed: report.passed, note }, why, evidence: cited });
+    this.hub.learning.addProposal({ id, runId, type: "skill_patch", payload: { skill: name, version: row.version, passed: report.passed, note, ...(report.failed ? { needsSecrets: true } : {}) }, why, evidence: cited });
   }
 
   /** The Reflector's `save` step: store proposals, mark what was read, end the run. */

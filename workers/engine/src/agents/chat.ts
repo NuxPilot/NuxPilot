@@ -31,6 +31,7 @@ import { failureReason, withFallback } from "../models/fallback";
 import { paced } from "../models/paced";
 import { loadActiveProfile, loadFirstProfile, loadSmallJobProfiles, recordFallback } from "../models/profiles";
 import { defaultProfile, type ModelProfile, type ModelRole, parseModelChoice, resolveModel } from "../models/registry";
+import { KnownLinks, linkBlockReason, linksIn } from "../links";
 import { fileTools, runCodeTool } from "../run-code";
 import { headingsKept } from "../page-headings";
 import { approvedSkillFile, gateToolCall, ownerAskedToDelete, taintedSinceLastUser, taints } from "../safety";
@@ -127,6 +128,8 @@ export class Chat extends Think<Env> {
   readonly #offlineSkills = new Set<string>();
   /** The owner's per-tool rules (Settings → Tools), loaded at the start of each turn. */
   #rules: ToolRules = {};
+  /** Addresses this conversation has shown: all that may be opened once the turn is tainted. */
+  #links = new KnownLinks();
 
   get userId(): string {
     const id = this.parentPath[0]?.name;
@@ -307,7 +310,11 @@ export class Chat extends Think<Env> {
         execute: (input: never, options: never) => {
           const rule = this.#rules[ruleName[name] ?? name];
           if (rule) throw new Error(`The owner set ${ruleName[name] ?? name} to "${rule === "ask" ? "ask first" : "off"}" in Settings → Tools, so code can't use it.`);
-          return run(input, options);
+          // Code gets no beforeToolCall: the same rule as there, and its lookups show addresses too.
+          const url = (input as { url?: unknown } | undefined)?.url;
+          if (name === "web_fetch" && this.#tainted && typeof url === "string" && !this.#links.mayOpen(url)) throw new Error(linkBlockReason(url, this.unattended));
+          const out: unknown = run(input, options);
+          return name.startsWith("web_") && out instanceof Promise ? out.then((r: unknown) => (this.#links.addResult(name, input, r), r)) : out;
         },
       } as typeof t;
     }
@@ -371,6 +378,8 @@ export class Chat extends Think<Env> {
     this.#turnOnMessenger = Boolean(ctx.messenger);
     // A message that hands back a connector's output (after a Telegram approval) is outside content too.
     if (!ctx.continuation) this.#searchFailed = false;
+    this.#links = linksIn(ctx.messages);
+    this.#links.add(ctx.system); // the owner's instructions and memory
     this.#tainted = taintedSinceLastUser(ctx.messages, (id) => this.#ownFailures.has(id)) || lastUserCarriesToolOutput(ctx.messages);
     if (!this.unattended) this.#noteCorrection();
     const mcpTools = (channel && !park) || this.unattended ? withoutApprovalTools(allMcpTools) : allMcpTools;
@@ -469,10 +478,15 @@ export class Chat extends Think<Env> {
   }
 
   /** Tools that change lasting state don't run after the turn read outside content (safety.ts). */
-  beforeToolCall(ctx: ToolCallContext): ToolCallDecision | void {
+  async beforeToolCall(ctx: ToolCallContext): Promise<ToolCallDecision | void> {
     const approved = this.messages.at(-1)?.parts.some((p) => "toolCallId" in p && p.toolCallId === ctx.toolCallId && p.state === "approval-responded");
     if (!approved && alreadyDenied(this.messages, ctx.toolName, ctx.input)) return { action: "block", reason: DENIED_REASON };
     if (!this.#tainted) return;
+    const refused = await this.#refusedLink(ctx);
+    if (refused) {
+      console.warn("[safety] blocked an address nobody showed", JSON.stringify({ chat: this.name, tool: ctx.toolName }));
+      return { action: "block", reason: linkBlockReason(refused, this.unattended) };
+    }
     const connector = ctx.toolName.startsWith("mcp_")
       ? this.#mcp?.tools.find((t) => mcpToolKey(t.serverName, t.name) === ctx.toolName)
       : undefined;
@@ -485,6 +499,16 @@ export class Chat extends Think<Env> {
     }
   }
 
+  /** The address this call would open that nothing from outside or the owner showed (links.ts). */
+  async #refusedLink(ctx: ToolCallContext): Promise<string | null> {
+    const input = ctx.input as { url?: unknown; code?: unknown } | undefined;
+    if (ctx.toolName === "web_fetch" && typeof input?.url === "string") return this.#links.mayOpen(input.url) ? null : input.url;
+    if (ctx.toolName !== "browser" || typeof input?.code !== "string" || !this.#links.refusedIn(input.code, () => false)) return null;
+    // Sites on the owner's own list (Settings → Browser) stay open.
+    const { sites } = await (await parentHub(this)).browserSites();
+    return this.#links.refusedIn(input.code, (host) => sites.some((s) => host === s || host.endsWith(`.${s.replace(/^\*\./, "")}`)));
+  }
+
   /** Tool failures go to Workers Logs with the cause the model does not see (codes, request ids). */
   afterToolCall(ctx: ToolCallResultContext): void {
     if (ctx.toolName === "web_search" && !ctx.success) this.#searchFailed = true;
@@ -492,6 +516,7 @@ export class Chat extends Think<Env> {
     if (ctx.toolName === "research" && ctx.success) this.#searchFailed = false;
     const ownWork = this.#fromApprovedSkill(ctx) || this.#ownFailures.has(ctx.toolCallId);
     if (taints(ctx.toolName, ctx.success ? ctx.output : undefined) && !ownWork) this.#tainted = true;
+    if (ctx.success) this.#links.addResult(ctx.toolName, ctx.input, ctx.output);
     this.#recordToolRun(ctx);
     if (ctx.success) return;
     const err = ctx.error as { message?: string; code?: string; status?: number; requestId?: string; cause?: { message?: string } };

@@ -8,9 +8,10 @@ import { HubService } from "./service";
 export class SkillForge extends HubService {
   /**
    * Run a draft's fixtures, each in a fresh Dynamic Worker with the draft's own network policy.
-   * The owner's tool secrets are injected only for hosts the owner allowed on that secret.
+   * Without the owner's tool secrets, unless the owner asked for this run: nobody has read the code
+   * yet. With them, each is injected only for the hosts the owner allowed on it.
    */
-  async testDraft(draft: SkillDraft): Promise<TestReport> {
+  async testDraft(draft: SkillDraft, opts: { withSecrets?: boolean } = {}): Promise<TestReport> {
     const policy: SkillPolicy = {
       userId: this.hub.name,
       skillId: `draft:${draft.name}`,
@@ -18,7 +19,7 @@ export class SkillForge extends HubService {
       policyHash: "draft",
       networkMode: draft.allowedHosts.length ? "allowlist" : "none",
       allowedHosts: draft.allowedHosts,
-      secretNames: draft.secrets,
+      secretNames: opts.withSecrets ? draft.secrets : [],
     };
     const scripts = new Map(draft.scripts.map((s) => [s.path, s.content]));
     const files = Object.fromEntries(draft.references.map((r) => [r.path, r.content]));
@@ -35,7 +36,7 @@ export class SkillForge extends HubService {
     };
     await Promise.all(Array.from({ length: Math.min(4, draft.fixtures.length) }, worker));
     const passed = results.filter((r) => r.pass).length;
-    return { passed, failed: results.length - passed, results, ranAt: Date.now() };
+    return { passed, failed: results.length - passed, results, ranAt: Date.now(), ...(draft.secrets.length && !opts.withSecrets ? { withoutSecrets: true } : {}) };
   }
 
   /** From a chat's propose_skill tool: validate, test, and store a version for the owner to review. */
@@ -52,6 +53,7 @@ export class SkillForge extends HubService {
     const draft = checkDraft(draftFromSkillMd(markdown, fallbackName));
     const row = this.hub.skillStore.addVersion(draft, null, "import", "Imported by the owner");
     this.hub.skillStore.approve(draft.name, row.version);
+    await this.hub.audit("skill.imported", draft.name, { version: row.version });
     return this.hub.skillStore.detail(draft.name, row.version);
   }
 
@@ -63,35 +65,41 @@ export class SkillForge extends HubService {
     return this.hub.skillStore.detail(name, version);
   }
 
-  /** Run a proposal's fixtures again, e.g. after the owner added the secret it needs. */
+  /** The owner runs a proposal's fixtures: with the secrets it names, which they can see on the page. */
   async retestSkill(name: string, version: number): Promise<VersionDetail> {
     const v = this.hub.skillStore.version(name, version);
     if (!v || v.status !== "proposed") throw new Error("Only a version waiting for approval can be retested.");
     const draft = JSON.parse(v.draft_json) as SkillDraft;
-    this.hub.skillStore.setReport(name, version, draft.fixtures.length ? await this.testDraft(draft) : null);
+    this.hub.skillStore.setReport(name, version, draft.fixtures.length ? await this.testDraft(draft, { withSecrets: true }) : null);
     return this.hub.skillStore.detail(name, version);
   }
 
   async approveSkill(name: string, version: number): Promise<VersionDetail> {
     this.hub.skillStore.approve(name, version);
+    const { allowedHosts, secrets } = (JSON.parse(this.hub.skillStore.version(name, version)!.draft_json) as SkillDraft);
+    await this.hub.audit("skill.approved", name, { version, allowedHosts, secrets });
     return this.hub.skillStore.detail(name, version);
   }
 
   async rejectSkill(name: string, version: number): Promise<void> {
     this.hub.skillStore.reject(name, version);
+    await this.hub.audit("skill.rejected", name, { version });
   }
 
   async rollbackSkill(name: string, version: number): Promise<VersionDetail> {
     this.hub.skillStore.rollback(name, version);
+    await this.hub.audit("skill.rollback", name, { version });
     return this.hub.skillStore.detail(name, version);
   }
 
   async setSkillEnabled(name: string, enabled: boolean): Promise<void> {
     this.hub.skillStore.setEnabled(name, enabled);
+    await this.hub.audit(enabled ? "skill.enabled" : "skill.disabled", name);
   }
 
   async deleteSkill(name: string): Promise<void> {
     this.hub.skillStore.delete(name);
+    await this.hub.audit("skill.deleted", name);
   }
 
   /** For chats: every active skill's current version, as Agent Skills manifest entries. */

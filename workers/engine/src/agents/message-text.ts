@@ -12,6 +12,10 @@ export const partsText = (m: UIMessage | undefined) =>
 /** An event's messages, oldest first: those it waited together with, then its own. */
 export const burstMessages = <M>(e: { message?: M; skipped?: readonly M[] }): M[] => [...(e.skipped ?? []), ...(e.message ? [e.message] : [])];
 
+/** Those of them by the sender of the event's own message: the one whose account was checked. */
+export const ownBurst = <M extends { author?: { userId?: string } }>(e: { message?: M; skipped?: readonly M[] }): M[] =>
+  burstMessages(e).filter((m) => m === e.message || (Boolean(m.author?.userId) && m.author?.userId === e.message?.author?.userId));
+
 /** The ids of an event's messages: those it waited together with, then its own. */
 export const messageIds = (e: { message?: { id?: string }; skipped?: readonly { id?: string }[] }) =>
   [...(e.skipped ?? []), e.message].flatMap((m) => (m?.id ? [m.id] : []));

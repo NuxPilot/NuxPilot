@@ -157,6 +157,15 @@ const json = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
       </div>
     </div>
 
+    <UAlert
+      v-if="detail.status === 'proposed' && detail.report?.withoutSecrets"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-key-round"
+      title="Tested without your secrets"
+      :description="`These tests ran before you had seen the code, so ${detail.draft.secrets.join(', ')} ${detail.draft.secrets.length === 1 ? 'was' : 'were'} left out, and tests that need ${detail.draft.secrets.length === 1 ? 'it' : 'them'} fail. Read the files below, then press “Run tests again” to test with your secrets.`"
+    />
+
     <!-- Files -->
     <div class="flex flex-col gap-1">
       <p class="font-medium text-highlighted text-sm">Files</p>
@@ -196,7 +205,7 @@ const json = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
         @click="act('rollback')"
       />
       <p v-if="detail.status === 'proposed' && detail.report?.failed" class="text-sm text-muted self-center">
-        Tests must pass before it can be approved. Ask {{ assistant }} to fix it.
+        Tests must pass before it can be approved. {{ detail.report.withoutSecrets ? "Run them again first." : `Ask ${assistant} to fix it.` }}
       </p>
     </div>
   </UPageCard>

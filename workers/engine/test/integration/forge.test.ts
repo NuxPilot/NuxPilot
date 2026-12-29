@@ -1,6 +1,8 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
-import { describe, expect, it } from "vitest";
+import { credentialAad, seal } from "@nuxpilot/crypto";
+import { createDb, schema } from "@nuxpilot/db";
+import { describe, expect, it, vi } from "vitest";
 import type { Hub } from "../../src/agents/hub";
 import type { SkillDraft } from "../../src/skills/forge";
 
@@ -55,6 +57,39 @@ describe("skill forge", () => {
       await expect(hub.runForgeScript("shout", "scripts/shout.js", { text: "" })).rejects.toThrow(/text is empty/);
       await expect(hub.runForgeScript("shout", "scripts/nope.js", {})).rejects.toThrow(/no script/);
     });
+  });
+
+  it("tests a proposal without the owner's secrets until the owner runs the tests", async () => {
+    const uid = "forge-secrets";
+    const db = createDb(env.DB);
+    await db.insert(schema.user).values({ id: uid, name: uid, email: `${uid}@nuxpilot.test` }).onConflictDoNothing();
+    await db.insert(schema.credentials).values({
+      id: "cred-1", userId: uid, name: "API_KEY", kind: "tool", headerName: "x-key", headerPrefix: null, allowedHostsJson: '["api.test.com"]', hint: "…ue",
+      ...(await seal(env as never, "real-value", credentialAad(uid, "cred-1"))),
+    });
+    const sent: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => {
+      const key = new Headers(init.headers).get("x-key");
+      sent.push(key);
+      return new Response("{}", { status: key ? 200 : 401 });
+    });
+    try {
+      await inHub(uid, async (hub) => {
+        const code = `export default async function run() { return { status: (await fetch("https://api.test.com/")).status }; }`;
+        const r = await hub.proposeSkill(draft(code, { allowedHosts: ["api.test.com"], secrets: ["API_KEY"], fixtures: [{ name: "ok", script: "scripts/shout.js", input: {}, expect: { status: 200 } }] }), null);
+        expect(sent).toEqual([null]);
+        expect(r.report).toMatchObject({ failed: 1, withoutSecrets: true });
+        const again = await hub.retestSkill("shout", 1);
+        expect(sent).toEqual([null, "real-value"]);
+        expect(again.report).toMatchObject({ passed: 1, failed: 0 });
+        expect(again.report).not.toHaveProperty("withoutSecrets");
+        await hub.approveSkill("shout", 1);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const log = await db.query.auditLog.findMany();
+    expect(log.find((l) => l.userId === uid && l.action === "skill.approved")).toMatchObject({ target: "shout", detailJson: expect.stringContaining("API_KEY") });
   });
 
   it("diffs against the current version and rolls back", async () => {

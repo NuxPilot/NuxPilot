@@ -12,6 +12,14 @@ md.renderer.rules.link_open = (tokens, idx, opts, env, self) => {
   return defaultLink(tokens, idx, opts, env, self);
 };
 
+/** Pictures from other sites would load by opening the file or making the PDF, and their address can carry anything: links instead. */
+const defaultImage = md.renderer.rules.image!;
+md.renderer.rules.image = (tokens, idx, opts, env, self) => {
+  const src = String(tokens[idx]!.attrGet("src") ?? "");
+  if (/^data:image\//i.test(src)) return defaultImage(tokens, idx, opts, env, self);
+  return `<a href="${escapeHtml(src)}" rel="noopener noreferrer nofollow">${escapeHtml(tokens[idx]!.content.trim() || src)}</a>`;
+};
+
 export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 

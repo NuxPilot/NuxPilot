@@ -47,7 +47,7 @@ describe("Discord helpers", () => {
 
   it("offers /ask and the chat commands everywhere", () => {
     const cmds = slashCommands();
-    expect(cmds[0]).toMatchObject({ name: "ask", options: [{ name: "message", required: true }], integration_types: [0, 1], contexts: [0, 1, 2] });
+    expect(cmds[0]).toMatchObject({ name: "ask", options: [{ name: "message", required: true }], integration_types: [0, 1], contexts: [0, 1] });
     expect(cmds.map((c) => c.name)).toEqual(expect.arrayContaining(["new", "stop", "status", "help"]));
     expect(cmds.every((c) => c.description.length <= 100)).toBe(true);
   });
@@ -159,7 +159,7 @@ describe("a streamed Discord reply", () => {
     const { adapter, shown, paths } = fake();
     const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
     settings.publicKey = hex((await crypto.subtle.exportKey("raw", keys.publicKey)) as ArrayBuffer);
-    const body = JSON.stringify({ id: "5", type: 2, token: "tok", channel_id: "c1", user: { id: "u", username: "u" }, data: { name: "ask", options: [{ name: "message", value: "hi" }] } });
+    const body = JSON.stringify({ id: "5", type: 2, context: 1, token: "tok", channel_id: "c1", user: { id: "u", username: "u" }, data: { name: "ask", options: [{ name: "message", value: "hi" }] } });
     const sig = hex(await crypto.subtle.sign("Ed25519", keys.privateKey, new TextEncoder().encode("1" + body)));
     await adapter.initialize({ processMessage: async () => {} } as never);
     expect((await adapter.handleWebhook(new Request("https://x", { method: "POST", headers: { "x-signature-ed25519": sig, "x-signature-timestamp": "1" }, body }))).status).toBe(200);

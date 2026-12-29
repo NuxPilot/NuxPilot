@@ -14,10 +14,9 @@ const emailForm = reactive({ address: "", open: false });
 async function addEmail() {
   busy.value = "email";
   try {
-    const r = await hub.linkEmailAddress(emailForm.address);
+    await hub.linkEmailAddress(emailForm.address);
     emailForm.address = "";
     emailForm.open = false;
-    dialogs.ok(`${r.address} can now email ${assistant.value}`);
     emit("changed");
   } catch (e) {
     dialogs.fail("Could not add the address", errorText(e));
@@ -25,6 +24,16 @@ async function addEmail() {
     busy.value = "";
   }
 }
+
+async function cancel(address: string) {
+  try {
+    await hub.cancelEmailAddress(address);
+    emit("changed");
+  } catch (e) {
+    dialogs.fail("Could not cancel", errorText(e));
+  }
+}
+const spaced = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 </script>
 
 <template>
@@ -44,7 +53,7 @@ async function addEmail() {
     <div class="text-sm text-muted flex flex-col gap-2">
       <p>
         Email {{ assistant }} from <span class="text-default wrap-anywhere">{{ email.accountAddress ?? "your account address" }}</span> or any address you add here.
-        Mail from anyone else, or that fails SPF/DKIM/DMARC checks, is refused. {{ assistant }} replies in the same thread; attachments are saved to Files.
+        Put {{ assistant }}'s address in To (not Cc). Mail from anyone else, or that fails SPF/DKIM/DMARC checks, is refused. {{ assistant }} replies in the same thread; attachments are saved to Files.
       </p>
       <UAlert
         v-if="email.lastError"
@@ -66,7 +75,17 @@ async function addEmail() {
     </div>
     <form v-if="emailForm.open" class="flex flex-wrap gap-2" @submit.prevent="addEmail">
       <UInput v-model="emailForm.address" type="email" placeholder="you@example.com" class="flex-1 min-w-56" />
-      <UButton type="submit" label="Allow" :loading="busy === 'email'" :disabled="!emailForm.address.includes('@')" />
+      <UButton type="submit" label="Add" :loading="busy === 'email'" :disabled="!emailForm.address.includes('@')" />
     </form>
+    <UAlert v-for="p in email.pending" :key="p.address" color="info" variant="subtle" icon="i-lucide-mail-check" :title="`Confirm ${p.address}`" data-pending-email>
+      <template #description>
+        <p>
+          Send an email from that address to {{ email.assistantAddress ?? `${assistant}'s address` }} with
+          <strong class="font-mono whitespace-nowrap">{{ spaced(p.code) }}</strong> as the subject, before {{ timeOnly(p.expiresAt) }}.
+          {{ assistant }} replies once it works.
+        </p>
+        <UButton class="mt-2" label="Cancel" size="xs" color="neutral" variant="outline" @click="cancel(p.address)" />
+      </template>
+    </UAlert>
   </UPageCard>
 </template>

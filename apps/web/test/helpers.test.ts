@@ -27,6 +27,15 @@ describe("markdown from the model", () => {
     expect(renderMarkdown("[x](javascript:alert(1))")).not.toContain("href");
   });
 
+  test("pictures from other sites are links, so showing a reply calls nobody", () => {
+    for (const src of ["https://evil.test/?d=secret", "//evil.test/x"]) {
+      const html = renderMarkdown(`![a <b>](${src})`);
+      expect(html).not.toContain("<img");
+      expect(html).toContain(`<a href="${src}" target="_blank"`);
+    }
+    expect(renderMarkdown("![x](/icon.svg)")).toContain('<img src="/icon.svg"');
+  });
+
   test("links open in a new tab without an opener", () => {
     expect(renderMarkdown("[x](https://example.com)")).toContain('target="_blank" rel="noopener noreferrer nofollow"');
   });

@@ -249,6 +249,8 @@ export const accessKeys = sqliteTable(
     clientId: text("client_id"),
     createdAt: createdAt(),
     lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }),
+    /** When it stops working. Null: never. */
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
   },
   (t) => [uniqueIndex("access_keys_hash_idx").on(t.keyHash), index("access_keys_user_idx").on(t.userId)],
 );

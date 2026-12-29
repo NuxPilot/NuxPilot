@@ -106,6 +106,7 @@ function createHub(userId: string) {
     sendTestPush: () => call("sendTestPush"),
     approvePairing: (code: string) => call("approvePairing", code),
     linkEmailAddress: (address: string) => call("linkEmailAddress", address),
+    cancelEmailAddress: (address: string) => call("cancelEmailAddress", address),
     unlinkIdentity: (id: string) => call("unlinkIdentity", id),
     setNoticePreference: (preference: string) => call("setNoticePreference", preference),
     setVoiceReplies: (mode: string, voice: string) => call("setVoiceReplies", mode, voice),

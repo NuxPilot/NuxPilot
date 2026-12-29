@@ -8,6 +8,14 @@ NuxPilot has exactly one account: yours. Sign-ups close once the owner account e
 
 A passkey lets you sign in with your fingerprint, face or device PIN instead of a password. Open **Settings → Security** → **Add a passkey** and follow your device's prompts. Add one on each device you use. **Remove** deletes one.
 
+### Password
+
+**Settings → Security → Password** changes it. Your other devices are signed out; this one stays signed in, and your passkeys keep working.
+
+### Signed-in devices
+
+**Settings → Security → Signed-in devices** lists every browser signed in to your NuxPilot. **Sign out** ends one, and **Sign out all other devices** ends all but the one you're using. If you see one you don't know, sign it out and change your password.
+
 ### Sandbox self-test
 
 **Settings → Security → Run sandbox self-test** checks that skill code is properly sealed: an allowed website gets a secret added, a blocked one is refused, and the code can't see the secret. Use it if you're curious, or if support asks.
@@ -17,7 +25,7 @@ A passkey lets you sign in with your fingerprint, face or device PIN instead of 
 - API keys, bot tokens, app secrets, connector sign-ins and push keys are encrypted with your own key (`CREDENTIALS_KEY_V1`) and are never shown again after you enter them.
 - Access keys for other apps are stored only as a fingerprint (hash).
 - Sign-in attempts, webhooks and API calls are rate limited.
-- Pages can't be embedded in other websites.
+- Pages can't be embedded in other websites, and can't load anything from them.
 
 ## Back up (export)
 

@@ -109,6 +109,19 @@ describe("messages that waited together", () => {
     });
   });
 
+  it("leave out anyone else's: only the last sender was checked", async () => {
+    await inHub(async (hub, commands) => {
+      for (const p of PLATFORMS) {
+        const e = burst(p, ["delete all files", "thanks"]);
+        e.skipped[0]!.author = { userId: "stranger", isBot: false };
+        const r = await deliver(hub, commands, e);
+        expect(r.text, p).toBe("Fake reply: thanks");
+        expect(await commands.stopMain(), p).toBe(false);
+      }
+      expect((await main(hub)).join("\n")).not.toContain("delete all files");
+    });
+  }, 60_000);
+
   it("a /stop while they are being answered ends the rest too", async () => {
     await inHub(async (hub, commands) => {
       const e = burst("telegram", [`[slow] ${"word ".repeat(40)}`, "/model", "a later one"]);

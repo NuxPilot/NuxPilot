@@ -13,6 +13,6 @@ export const SETTINGS_SECTIONS: { label: string; icon: string; to: string; about
   { label: "API & MCP", icon: "i-lucide-key-round", to: "/settings/api", about: "keys for other apps" },
   { label: "Shared links", icon: "i-lucide-share-2", to: "/settings/shares", about: "chats anyone can read" },
   { label: "Browser", icon: "i-lucide-globe", to: "/settings/browser", about: "sites and sign-ins" },
-  { label: "Security", icon: "i-lucide-shield", to: "/settings/security", about: "passkeys" },
+  { label: "Security", icon: "i-lucide-shield", to: "/settings/security", about: "password, passkeys, signed-in devices" },
   { label: "Backup", icon: "i-lucide-archive", to: "/settings/backup", about: "export, import and moving" },
 ];

@@ -12,7 +12,7 @@ import { CHAT_IMAGE_SCHEME, chatImageKey } from "../../stored-files";
 import { describeTasks } from "../../tasks/store";
 import { budgetStatus } from "../../usage";
 import { Chat } from "../chat";
-import { burstMessages, STOPPED_NOTE } from "../message-text";
+import { ownBurst, STOPPED_NOTE } from "../message-text";
 import { MAIN_CHAT_ID } from "./types";
 import { HubService } from "./service";
 
@@ -40,7 +40,7 @@ export class MessengerCommands extends HubService {
    */
   async answerBurst(event: MessengerEvent, callback: StreamCallback): Promise<void> {
     const platform = event.messengerId;
-    const { steps, dropped } = burstSteps(burstMessages(event));
+    const { steps, dropped } = burstSteps(ownBurst(event));
     let answered = false;
     const send = (chunk: object) => callback.onEvent(JSON.stringify(chunk));
     const say = async (text: string) => {

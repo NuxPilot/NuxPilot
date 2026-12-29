@@ -10,7 +10,8 @@ import * as schema from "./schema";
  * - chat: talk to the assistant (/v1/chat/completions, MCP ask). It works like a scheduled task:
  *   nobody is there to approve anything, so tools set to "Ask first" are off.
  * - read: search and read past chats, files, memory and tasks (MCP).
- * - write: save notes to memory, write files and schedule reminders and tasks (MCP).
+ * - write: save notes to memory, write files and schedule reminders (MCP). Tasks need chat too: they
+ *   run later as the assistant.
  */
 export const ACCESS_SCOPES = ["chat", "read", "write"] as const;
 export type AccessScope = (typeof ACCESS_SCOPES)[number];
@@ -26,6 +27,8 @@ export interface AccessKeyView {
   viaApp: boolean;
   createdAt: number;
   lastUsedAt: number | null;
+  /** When it stops working; null: never. */
+  expiresAt: number | null;
 }
 
 export interface VerifiedKey {
@@ -76,6 +79,7 @@ const view = (r: typeof schema.accessKeys.$inferSelect): AccessKeyView => ({
   viaApp: Boolean(r.clientId),
   createdAt: r.createdAt.getTime(),
   lastUsedAt: r.lastUsedAt?.getTime() ?? null,
+  expiresAt: r.expiresAt?.getTime() ?? null,
 });
 
 export async function listAccessKeys(db: Database, userId: string): Promise<AccessKeyView[]> {
@@ -84,6 +88,9 @@ export async function listAccessKeys(db: Database, userId: string): Promise<Acce
 }
 
 export const MAX_KEYS = 50;
+
+/** How long a key made on the API page can work, in days. */
+export const KEY_DAYS = [30, 90, 365] as const;
 
 /** Throws, in words for the owner, when there are too many keys to make another. */
 export async function assertRoomForKey(db: Database, userId: string): Promise<void> {
@@ -94,12 +101,13 @@ export async function assertRoomForKey(db: Database, userId: string): Promise<vo
 /** Make a key. Returns it once; only its hash is stored. */
 export async function createAccessKey(
   db: Database,
-  input: { userId: string; name: string; scopes: AccessScope[]; clientId?: string | null },
+  input: { userId: string; name: string; scopes: AccessScope[]; clientId?: string | null; days?: number | null },
 ): Promise<{ key: string; view: AccessKeyView }> {
   const name = input.name.trim().slice(0, 60);
   if (!name) throw new Error("Give the key a name, such as the app that will use it.");
   const scopes = cleanScopes(input.scopes);
   if (!scopes.length) throw new Error("Pick at least one thing the key can do.");
+  if (input.days != null && !(KEY_DAYS as readonly number[]).includes(input.days)) throw new Error("Pick how long the key should work.");
   await assertRoomForKey(db, input.userId);
   const key = `${KEY_PREFIX}${randomToken()}`;
   const row = {
@@ -112,6 +120,7 @@ export async function createAccessKey(
     clientId: input.clientId ?? null,
     createdAt: new Date(),
     lastUsedAt: null,
+    expiresAt: input.days ? new Date(Date.now() + input.days * 86_400_000) : null,
   };
   await db.insert(schema.accessKeys).values(row);
   return { key, view: view(row) };
@@ -131,8 +140,8 @@ const TOUCH_EVERY_MS = 5 * 60_000;
 export async function verifyAccessKey(db: Database, token: string): Promise<VerifiedKey | null> {
   if (!token.startsWith(KEY_PREFIX) || token.length < 40 || token.length > 100) return null;
   const row = await db.query.accessKeys.findFirst({ where: eq(schema.accessKeys.keyHash, await sha256Hex(token)) });
-  if (!row) return null;
   const now = Date.now();
+  if (!row || (row.expiresAt && row.expiresAt.getTime() <= now)) return null;
   if (!row.lastUsedAt || now - row.lastUsedAt.getTime() > TOUCH_EVERY_MS) {
     await db.update(schema.accessKeys).set({ lastUsedAt: new Date(now) }).where(eq(schema.accessKeys.id, row.id));
   }

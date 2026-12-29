@@ -53,6 +53,8 @@ export interface TestReport {
   failed: number;
   results: FixtureResult[];
   ranAt: number;
+  /** The skill names secrets, and these tests ran without them (nobody had read the code yet). */
+  withoutSecrets?: boolean;
 }
 
 const NAME = /^[a-z0-9](?:[a-z0-9]|-(?!-)){0,62}[a-z0-9]$|^[a-z0-9]$/;

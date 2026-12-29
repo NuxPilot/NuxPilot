@@ -1,4 +1,4 @@
-import type { LinkedIdentity } from "../../channels/identity";
+import type { LinkedIdentity, PendingEmail } from "../../channels/identity";
 import type { VoiceSettings } from "../../channels/voice";
 import type { ApprovalPolicy } from "../../mcp";
 import type { ProjectSummary } from "../../projects";
@@ -139,7 +139,7 @@ export interface ChannelsOverview {
   /** Voice replies in Telegram. */
   voice: VoiceSettings;
   /** Email needs no connection here: Email Routing on the user's domain sends mail to the engine. */
-  email: { accountAddress: string | null; assistantAddress: string | null; lastInboundAt: number | null; lastError: string | null; lastErrorAt: number | null };
+  email: { accountAddress: string | null; assistantAddress: string | null; lastInboundAt: number | null; lastError: string | null; lastErrorAt: number | null; pending: PendingEmail[] };
   identities: (LinkedIdentity & { label: string })[];
   pending: { platform: string; label: string; display: string | null; createdAt: number; expiresAt: number }[];
   /** Discord: how DMs arrive (checking on a timer, or Instant DMs) and how that is going. */

@@ -126,7 +126,7 @@ export async function checkDiscordBot(token: string, fetcher?: Fetcher): Promise
  * server or to the owner's account.
  */
 export function slashCommands() {
-  const everywhere = { integration_types: [0, 1], contexts: [0, 1, 2] };
+  const everywhere = { integration_types: [0, 1], contexts: [0, 1] };
   return [
     {
       name: "ask",
@@ -187,6 +187,9 @@ export function postableText(message: AdapterPostableMessage): string {
   if (typeof m.fallbackText === "string") return m.fallbackText;
   return typeof m.title === "string" ? m.title : "";
 }
+
+/** Only the person who used the command sees the answer. */
+const EPHEMERAL = 64;
 
 interface Interaction {
   id: string;
@@ -271,11 +274,15 @@ export class DiscordAdapter implements Adapter<DiscordThread, DiscordMessage> {
     const user = i.user ?? i.member?.user;
     const channelId = i.channel_id ?? i.channel?.id;
     if (!text || !user || !channelId || !this.#chat) return Response.json({ type: 4, data: { content: "Something was missing from that command." } });
-    // In the bot's own DM (context 1), or any interaction outside a server, the thread is a DM.
+    // Outside a server there is also context 2: a group, or a DM between two people, where the bot's
+    // commands work too. Others read along and can write there, so it is never the owner's DM.
     const dm = !i.guild_id;
+    if (dm && i.context !== 1) {
+      return Response.json({ type: 4, data: { flags: EPHEMERAL, content: "I only answer in our own direct messages. Open a DM with me and ask there." } });
+    }
     const threadId = encodeDiscordThread({ guildId: i.guild_id ?? "@me", channelId });
     this.#pending.set(threadId, { token: i.token, at: Date.now() });
-    if (dm && i.context === 1) this.#opts.onActivity?.(channelId);
+    if (dm) this.#opts.onActivity?.(channelId);
     const message = new Message<DiscordMessage>({
       id: `interaction-${i.id}`,
       threadId,

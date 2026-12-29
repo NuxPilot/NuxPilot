@@ -7,6 +7,10 @@ import { STOPPED_NOTE } from "../message-text";
 import { MAIN_CHAT_ID } from "./types";
 import { HubService } from "./service";
 
+/** Telegram takes 4096 characters a message. Everything the owner approves is shown, over a few if need be. */
+const PART_CHARS = 3500;
+const MAX_PARTS = 5;
+
 interface ApprovalRow {
   id: string;
   chat_id: string;
@@ -39,19 +43,23 @@ export class TelegramApprovals extends HubService {
     const telegram = this.hub.channelStore.telegramSettings();
     const chatId = telegramChatId(call.threadId);
     if (!telegram || !chatId) return "Approval can't be asked for here. Suggest the owner does this in the NuxPilot web app.";
+    const shown = JSON.stringify(call.args ?? {}, null, 2);
+    if (shown.length > PART_CHARS * MAX_PARTS) {
+      return "Not run: this call is too long to show in full in Telegram, and the owner must see all of what they approve. Make it shorter, or suggest they ask for it in the NuxPilot web app.";
+    }
     this.#approvalsTable();
     const id = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
     const argsJson = JSON.stringify(call.args ?? {});
     this.hub.sql`INSERT INTO approvals (id, chat_id, thread_id, server_id, server_name, tool, args_json, status, created_at)
              VALUES (${id}, ${call.chatId}, ${call.threadId}, ${call.serverId}, ${call.serverName}, ${call.tool}, ${argsJson}, 'pending', ${Date.now()})`;
-    const shown = JSON.stringify(call.args ?? {}, null, 2);
-    const text = [
-      `${await this.hub.assistantName()} wants to use ${call.serverName} → ${call.tool}:`,
-      shown.length > 1500 ? `${shown.slice(0, 1500)}\n…` : shown,
-      "",
-      "Approve it?",
-    ].join("\n");
+    const parts: string[] = [];
+    for (let i = 0; i < shown.length; i += PART_CHARS) parts.push(shown.slice(i, i + PART_CHARS));
+    const last = parts.pop()!;
+    const heading = `${await this.hub.assistantName()} wants to use ${call.serverName} → ${call.tool}`;
+    const text = [parts.length ? `${heading} (part ${parts.length + 1} of ${parts.length + 1}, the end):` : `${heading}:`, last, "", "Approve it?"].join("\n");
     try {
+      // The buttons come last, under the end of what they are for.
+      for (const [i, part] of parts.entries()) await sendMessage(telegram.token, chatId, `${heading} (part ${i + 1} of ${parts.length + 1}):\n${part}`);
       const messageId = await sendMessage(telegram.token, chatId, text, [
         { text: "✅ Approve", callback_data: `apv:${id}:y` },
         { text: "✖️ Deny", callback_data: `apv:${id}:n` },

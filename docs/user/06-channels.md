@@ -54,6 +54,8 @@ Telegram extras:
 
 **How fast are DMs?** By default NuxPilot checks your DM every few seconds while you're chatting and about every 45 seconds when it's quiet, so the first reply after a quiet spell can take up to a minute to start. This uses almost none of your Cloudflare plan. `/ask` always answers straight away.
 
+**Pilot answers only in your own direct messages with it**, never in a server's channels, group chats or other people's DMs, where others could read the answer.
+
 **Instant DMs (always connected)** keeps a connection to Discord open all the time, so DMs are answered instantly. It uses about 80% of the Durable Object time included in the Workers Paid plan, so you may pay a little extra (roughly up to $3 a month). NuxPilot asks before turning it on, and you can turn it off at any time.
 
 ## Slack (about 15 minutes)
@@ -122,7 +124,8 @@ You don't need Meta's App Review. Without it, only people with a role on the app
 3. Open **Email Service → Email Sending**, press **Onboard Domain**, choose the same domain and press **Done**, so Pilot can start emails to you (reminders, finished jobs, exports) as well as reply. The DNS records usually take 5 to 15 minutes to work.
 4. Email that address from **the email address you signed up to NuxPilot with**. Pilot replies in the same thread within a moment, and the address appears on the Email card.
 
-- To email Pilot from other addresses of yours, press **Add an address** on the Email card and **Allow** each one. Added addresses show under **Linked accounts**, where **Unlink** removes one. Pilot then refuses mail from that address.
+- Put Pilot's address in **To**, not Cc. Pilot ignores mail it's only copied in on, mail more than a day old, and a second copy of the same email.
+- To email Pilot from another address of yours, type it on the Email card and press **Add**. The card then shows a 6-digit code: send Pilot an email **from that address** with the code as the subject. A wrong code ends the attempt, so you'd add the address again. Added addresses show under **Linked accounts**, where **Unlink** removes one. Pilot then refuses mail from that address.
 - Mail from anyone else, or mail that fails the SPF, DKIM or DMARC checks, is refused. Auto-replies, mailing lists and bounces are ignored.
 - Attachments are saved to Files under `uploads/email/`.
 - Pilot only ever sends email to your own addresses.

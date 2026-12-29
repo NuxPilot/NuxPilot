@@ -70,6 +70,13 @@ describe("export: HTML", () => {
   });
 });
 
+it("export: pictures from other sites are links, so opening the file calls nobody", () => {
+  const html = documentHtml({ title: "T", markdown: "![a <b>](https://evil.test/?d=secret)\n\n![in](data:image/png;base64,AAAA)" });
+  expect(html).not.toMatch(/<img[^>]*evil/);
+  expect(html).toContain('<a href="https://evil.test/?d=secret"');
+  expect(html).toContain('<img src="data:image/png;base64,AAAA"');
+});
+
 describe("export: Word", () => {
   const files = unzipSync(markdownToDocx({ title: "Heat pumps & costs", markdown: REPORT, author: "Pilot", date: new Date("2026-12-24T10:00:00Z") }));
   const doc = strFromU8(files["word/document.xml"]!);

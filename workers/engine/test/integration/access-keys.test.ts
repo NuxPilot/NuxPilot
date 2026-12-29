@@ -12,6 +12,7 @@ import {
   schema,
   verifyAccessKey,
 } from "@nuxpilot/db";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
 // Keys for other apps, and "Sign in with NuxPilot" (OAuth code + PKCE) that hands out the same keys.
@@ -41,6 +42,18 @@ describe("access keys", () => {
     expect(await deleteAccessKey(db(), "someone-else", view.id)).toBe(false);
     expect(await deleteAccessKey(db(), OWNER, view.id)).toBe(true);
     expect(await verifyAccessKey(db(), key)).toBeNull();
+  });
+});
+
+describe("keys with an end date", () => {
+  it("stop working on it, and only offer the lengths on the page", async () => {
+    await expect(createAccessKey(db(), { userId: OWNER, name: "x", scopes: ["read"], days: 9999 })).rejects.toThrow(/how long/);
+    const { key, view } = await createAccessKey(db(), { userId: OWNER, name: "Short", scopes: ["read"], days: 30 });
+    expect(view.expiresAt).toBeGreaterThan(Date.now() + 29 * 86_400_000);
+    expect(await verifyAccessKey(db(), key)).toMatchObject({ id: view.id });
+    await db().update(schema.accessKeys).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(schema.accessKeys.id, view.id));
+    expect(await verifyAccessKey(db(), key)).toBeNull();
+    await deleteAccessKey(db(), OWNER, view.id);
   });
 });
 

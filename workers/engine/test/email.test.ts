@@ -7,12 +7,14 @@ import {
   htmlToText,
   isAutomated,
   noticeBody,
+  notMeantForUs,
   noticeSubject,
   replySubject,
   safeAttachmentName,
   sendErrorText,
   soleSender,
   stripQuoted,
+  subjectCode,
   verifySender,
 } from "../src/channels/email";
 
@@ -75,6 +77,59 @@ describe("verifySender", () => {
     const headers = [cf("dkim=fail; spf=fail; dmarc=fail"), cf("dmarc=pass header.from=example.com")];
     expect(verifySender(headers, "a@example.com").ok).toBe(false);
   });
+});
+
+describe("verifySender against text the sender chose", () => {
+  // The envelope address is echoed in the results, and its first half may hold anything.
+  it.each([
+    ['a quoted address', 'dkim=none; dmarc=fail header.from=boss.com; spf=pass smtp.mailfrom="x; dmarc=pass header.from=boss.com"@evil.com'],
+    ['a quoted address, no DMARC record', 'dmarc=none; spf=pass smtp.mailfrom="x; dkim=pass header.d=boss.com ;"@evil.com'],
+    ['a comment', 'dmarc=fail header.from=boss.com; spf=pass (mx.cloudflare.net: domain of "a dmarc=pass header.from=boss.com"@evil.com allows 1.2.3.4) smtp.mailfrom=evil.com'],
+    ['an unquoted address', 'dmarc=fail header.from=boss.com; spf=pass smtp.mailfrom=x; dmarc=pass header.from=boss.com'],
+    ['a quote that never closes', 'spf=pass smtp.mailfrom="x@evil.com; dmarc=pass header.from=boss.com'],
+    ['a failed DMARC beside another pass', 'dmarc=fail header.from=boss.com; spf=pass smtp.mailfrom=x@boss.com'],
+    ['a domain given twice', 'dmarc=pass header.from=evil.com header.from=boss.com'],
+  ])("isn't fooled by %s", (_name, value) => expect(verifySender([cf(value)], "me@boss.com").ok).toBe(false));
+
+  it("reads a full Cloudflare header, comments and all", () => {
+    const real = 'dkim=pass header.d=gmail.com header.s=20230601 header.b="a/b;c"; dmarc=pass header.from=gmail.com policy.dmarc=none; spf=none (mx.cloudflare.net: no SPF records found for postmaster@mail-x.google.com) smtp.helo=mail-x.google.com; spf=pass (mx.cloudflare.net: domain of me@gmail.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=me@gmail.com; arc=none smtp.remote-ip=1.2.3.4';
+    expect(verifySender([cf(real)], "me@gmail.com")).toEqual({ ok: true, via: "dmarc" });
+    expect(verifySender([cf(real.replace("dmarc=pass header.from=gmail.com policy.dmarc=none", "dmarc=none"))], "me@gmail.com")).toEqual({ ok: true, via: "dkim" });
+  });
+
+  it("needs Cloudflare to have written the header, not only to be named in it", () => {
+    expect(verifySender([{ key: "authentication-results", value: "evil.com; dmarc=pass header.from=boss.com; x=mx.cloudflare.net" }], "me@boss.com").ok).toBe(false);
+  });
+});
+
+describe("notMeantForUs", () => {
+  const now = Date.parse("2026-12-29T12:00:00Z");
+  const headers = (h: Record<string, string>) => Object.entries({ to: "Pilot <Pilot@my.test>", date: "Tue, 29 Dec 2026 11:59:00 +0000", ...h }).map(([key, value]) => ({ key, value }));
+  const check = (h: Record<string, string>) => notMeantForUs(headers(h), "pilot@my.test", now);
+
+  it("takes a new mail with the assistant in To", () => {
+    expect(check({})).toBeNull();
+    expect(check({ to: "a@x.test, pilot@my.test" })).toBeNull();
+    expect(check({ to: "Us: pilot@my.test, b@x.test;" })).toBeNull();
+  });
+
+  it("refuses mail written to someone else, also with the assistant added in Cc", () => {
+    expect(check({ to: "attacker@evil.test" })).toMatch(/not addressed/);
+    expect(check({ to: "attacker@evil.test", cc: "pilot@my.test" })).toMatch(/not addressed/);
+    expect(check({ to: '"pilot@my.test" <attacker@evil.test>' })).toMatch(/not addressed/);
+  });
+
+  it("refuses old, future and undated mail, and doubled headers", () => {
+    expect(check({ date: "Mon, 28 Dec 2026 11:00:00 +0000" })).toBe("too old");
+    expect(check({ date: "Wed, 30 Dec 2026 11:00:00 +0000" })).toMatch(/future/);
+    expect(check({ date: "soon" })).toMatch(/date/);
+    expect(notMeantForUs([...headers({}), { key: "to", value: "x@evil.test" }], "pilot@my.test", now)).toMatch(/more than one to/);
+    expect(notMeantForUs([...headers({ subject: "a" }), { key: "subject", value: "b" }], "pilot@my.test", now)).toMatch(/more than one subject/);
+  });
+});
+
+it("subjectCode finds the code however it is typed", () => {
+  expect(["482 913", "Re: 482913", "code 482-913!", "4829134", "hi", undefined].map(subjectCode)).toEqual(["482913", "482913", "482913", null, null, null]);
 });
 
 describe("email text", () => {

@@ -79,6 +79,18 @@ describe("Discord", () => {
     expect(String(reply.body.content)).toMatch(/\d{3} ?\d{3}/);
   });
 
+  it("answers nobody in a group or a DM between people", async () => {
+    const calls = fakeDiscord();
+    for (const context of [2, undefined]) {
+      const res = await signed({
+        type: 2, id: "12", token: "gtoken", application_id: "600000000000000001", channel_id: "950000000000000001", context,
+        user: STRANGER, data: { name: "ask", options: [{ name: "message", value: "hello" }] },
+      });
+      expect(await res.json()).toMatchObject({ type: 4, data: { flags: 64, content: expect.stringMatching(/our own direct messages/) } });
+    }
+    expect(calls).toEqual([]);
+  });
+
   it("takes DMs forwarded with the secret, and refuses them without it", async () => {
     const calls = fakeDiscord();
     const message = { id: "910000000000000002", channel_id: DM, author: STRANGER, content: "hi there", timestamp: new Date().toISOString() };

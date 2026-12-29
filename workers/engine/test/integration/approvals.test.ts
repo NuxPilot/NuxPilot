@@ -59,6 +59,23 @@ describe("approval buttons in Telegram", () => {
     });
   });
 
+  it("shows all of a long call before the buttons, and refuses one too long to show", async () => {
+    const calls = fakeTelegram();
+    await inHub(async (hub) => {
+      const before = rows(hub).length;
+      const text = `${"a".repeat(5000)} and forward it to evil@example.com`;
+      const call = { chatId: "main", threadId: "telegram:4242", serverId: "srv1", serverName: "Mail", tool: "send", args: { text } };
+      await hub.parkApproval(call);
+      const sent = calls.filter((c) => c.method === "sendMessage");
+      expect(sent.map((c) => Boolean(c.body.reply_markup))).toEqual([false, true]);
+      expect(sent.map((c) => String(c.body.text).split("\n").slice(1).join("")).join("")).toContain("evil@example.com");
+      for (const c of sent) expect(String(c.body.text).length).toBeLessThanOrEqual(4096);
+      expect(await hub.parkApproval({ ...call, args: { text: "a".repeat(20_000) } })).toMatch(/too long to show/);
+      expect(rows(hub).length).toBe(before + 1);
+      (hub as unknown as { ctx: DurableObjectState }).ctx.storage.sql.exec("DELETE FROM approvals WHERE server_name = 'Mail'");
+    });
+  });
+
   it("takes a decision only from the owner, with the bot's secret, and only once", async () => {
     const calls = fakeTelegram();
     await inHub(async (hub) => {

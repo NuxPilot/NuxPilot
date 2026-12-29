@@ -1,6 +1,6 @@
 import { COMMANDS } from "../../channels/commands";
 import { checkDiscordBot, discordApi, registerSlashCommands } from "../../channels/discord";
-import { accountEmail, approvePairing, linkDirect, listIdentities, listPending, looksLikeEmail, nameIdentity, normalizeEmail, unlinkIdentity } from "../../channels/identity";
+import { accountEmail, approvePairing, cancelEmail, listIdentities, listPending, listPendingEmails, looksLikeEmail, nameIdentity, normalizeEmail, type PendingEmail, requestEmail, unlinkIdentity } from "../../channels/identity";
 import { channelLabel } from "../../channels/policy";
 import { checkSlack, slackManifest } from "../../channels/slack";
 import { deleteWebhook, getMe, getWebhookInfo, looksLikeBotToken, setMyCommands, setWebhook, telegramWebhookPath } from "../../channels/telegram";
@@ -89,9 +89,10 @@ export class ChannelSetup extends HubService {
   async channelsOverview(): Promise<ChannelsOverview> {
     await this.#nameMessenger().catch((err) => console.warn("[messenger] names", String(err)));
     const telegram = this.hub.channelStore.telegramSettings();
-    const [identities, pending, telegramProblem] = await Promise.all([
+    const [identities, pending, pendingEmails, telegramProblem] = await Promise.all([
       listIdentities(this.env, this.hub.name),
       listPending(this.env),
+      listPendingEmails(this.env),
       telegram ? this.#telegramWebhookProblem(telegram.token) : Promise.resolve(null),
       telegram ? this.#ensureTelegramCommands(telegram.token) : Promise.resolve(),
     ]);
@@ -131,6 +132,7 @@ export class ChannelSetup extends HubService {
         lastInboundAt: Number(this.hub.channelStore.channelConfig().email?.lastInboundAt) || null,
         lastError: health.email?.lastError ?? null,
         lastErrorAt: health.email?.lastErrorAt ?? null,
+        pending: pendingEmails,
       },
       identities: identities.map((i) => ({ ...i, label: channelLabel(i.platform) })),
       pending: pending.map((p) => ({ ...p, label: channelLabel(p.platform) })),
@@ -164,6 +166,7 @@ export class ChannelSetup extends HubService {
     if (!/^[0-9a-f]{32}$/i.test(signingSecret)) throw new Error("That doesn't look like a signing secret. It is on Basic Information → App Credentials: 32 letters and numbers.");
     const me = await checkSlack(botToken);
     await this.hub.channelStore.saveChannelConfig("slack", { botToken, signingSecret, botUserId: me.botUserId, account: me.account });
+    await this.hub.audit("channel.connected", "slack", { account: me.account });
     this.hub.restartSoon();
     return { account: me.account };
   }
@@ -198,6 +201,7 @@ export class ChannelSetup extends HubService {
       note = "Discord can only reach a public https address, so slash commands were not pointed here. Connect again from the deployed app.";
     }
     await this.hub.channelStore.saveChannelConfig("discord", settings);
+    await this.hub.audit("channel.connected", "discord", { account: settings.account });
     this.hub.restartSoon();
     return { account: settings.account!, endpoint, note };
   }
@@ -250,6 +254,7 @@ export class ChannelSetup extends HubService {
     }
 
     await this.hub.channelStore.saveChannelConfig("telegram", { token, username: me.username, secret });
+    await this.hub.audit("channel.connected", "telegram", { account: `@${me.username}` });
     this.hub.restartSoon();
     return { username: me.username, webhook, note };
   }
@@ -326,6 +331,7 @@ export class ChannelSetup extends HubService {
     const verifyToken = id === "x" ? null : (previous?.verifyToken ?? randomSecret(16));
     if (verifyToken) config.verifyToken = verifyToken;
     await this.hub.channelStore.saveChannelConfig(id, config);
+    await this.hub.audit("channel.connected", id, { account: config.account });
 
     let setup: WebhookSetup;
     try {
@@ -399,6 +405,7 @@ export class ChannelSetup extends HubService {
     }
     this.hub.sql`DELETE FROM channel_config WHERE id = ${id}`;
     if (this.hub.channelStore.opened) delete this.hub.channelStore.opened[id];
+    await this.hub.audit("channel.disconnected", id);
     this.hub.restartSoon();
   }
 
@@ -413,6 +420,7 @@ export class ChannelSetup extends HubService {
       );
     }
     const { identity } = result;
+    await this.hub.audit("channel.linked", identity.platform, { account: identity.display ?? identity.platformUserId });
     if (identity.platform === "discord") await this.hub.channelStore.syncDiscordLink().catch((err) => console.warn("[discord] link", String(err)));
     if (identity.threadId && this.hub.getMessengers()[identity.platform]) {
       await this.hub.deliverNotice(`You're linked. Messages here now go to ${await this.hub.assistantName()}, in the same conversation as the web app.`, {
@@ -424,17 +432,26 @@ export class ChannelSetup extends HubService {
   }
 
   async unlinkIdentity(id: string): Promise<boolean> {
+    const account = (await listIdentities(this.env, this.hub.name)).find((i) => i.id === id);
     const done = await unlinkIdentity(this.env, this.hub.name, id);
+    if (done && account) await this.hub.audit("channel.unlinked", account.platform, { account: account.display ?? account.platformUserId });
     if (this.hub.channelStore.discordSettings()) await this.hub.channelStore.syncDiscordLink().catch((err) => console.warn("[discord] link", String(err)));
     return done;
   }
 
-  /** Allow another of the user's own addresses to email Pilot (their account address always can). */
-  async linkEmailAddress(address: string): Promise<{ address: string }> {
+  /**
+   * Add another of the owner's own addresses (their account address always works). It starts
+   * working when a mail from it brings the code returned here, so a typo lets nobody in.
+   */
+  async linkEmailAddress(address: string): Promise<PendingEmail> {
     const a = normalizeEmail(address);
     if (!looksLikeEmail(a)) throw new Error("That isn't an email address.");
-    const result = await linkDirect(this.env, this.hub.name, { platform: "email", platformUserId: a, display: a });
-    if (!result.ok) throw new Error("That address is already linked to another user.");
-    return { address: a };
+    const result = a === (await accountEmail(this.env, this.hub.name)) ? { linked: "here" as const } : await requestEmail(this.env, this.hub.name, a);
+    if ("linked" in result) throw new Error(result.linked === "here" ? "That address can already email your assistant." : "That address is already linked to another user.");
+    return result;
+  }
+
+  async cancelEmailAddress(address: string): Promise<void> {
+    await cancelEmail(this.env, normalizeEmail(address));
   }
 }

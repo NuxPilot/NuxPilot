@@ -4,13 +4,14 @@ import type { MessengerEvent } from "@cloudflare/think/messengers";
 import { assistantNameKey, createDb, schema } from "@nuxpilot/db";
 import { getAgentByName } from "agents";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Hub } from "../../src/agents/hub";
 import { PairingGate } from "../../src/agents/pairing-gate";
 import { Chat } from "../../src/agents/chat";
 import {
   approvePairing,
   findIdentity,
+  linkDirect,
   listPending,
   MAX_PENDING,
   PAIRING_TTL_MS,
@@ -183,13 +184,15 @@ function fakeEmail(raw: string, from = "stranger@example.com") {
   return { email, out };
 }
 
+let mails = 0;
 const mail = (from: string, auth: string, extra = "") =>
   [
     `ARC-Authentication-Results: i=1; mx.cloudflare.net; ${auth}`,
     `From: Someone <${from}>`,
     "To: pilot@nuxpilot.test",
     "Subject: Hello",
-    "Message-ID: <m1@example.com>",
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <m${++mails}@example.com>`,
     extra,
     "Content-Type: text/plain",
     "",
@@ -221,11 +224,88 @@ describe("email gate", () => {
     });
   });
 
-  it("lets the user allow more of their addresses, not someone else's", async () => {
+  const PASS = "dkim=pass header.d=nuxpilot.test; dmarc=pass header.from=nuxpilot.test";
+  const me = "owner-a@nuxpilot.test";
+  /** What Main was asked, with a scripted answer. */
+  const send = async (hub: Hub, raw: string, envelope = me) => {
+    const asked: string[] = [];
+    const real = hub.subAgent.bind(hub);
+    const spy = vi.spyOn(hub, "subAgent").mockImplementation((async (cls: unknown, name: string) =>
+      cls === Chat && name === "main"
+        ? { chatWithMessengerContext: async (text: string, cb: StreamCallback) => (asked.push(text), cb.onEvent(JSON.stringify({ type: "text-delta", delta: "Private answer" }))) }
+        : real(cls as typeof Chat, name)) as never);
+    const e = fakeEmail(raw, envelope);
+    try {
+      await hub.onEmail(e.email as never);
+    } finally {
+      spy.mockRestore();
+    }
+    return { ...e.out, asked };
+  };
+
+  it("answers the owner's mail once", async () => {
     await inHub("owner-a", async (hub) => {
+      const raw = mail(me, PASS);
+      const first = await send(hub, raw);
+      expect(first).toMatchObject({ rejected: null, asked: [expect.stringContaining("Hi Pilot")] });
+      expect(first.replies.map((r) => r.to)).toEqual([me]);
+      expect(await send(hub, raw)).toMatchObject({ asked: [], replies: [] });
+    });
+  });
+
+  it("refuses the owner's genuine mail to someone else, sent on by them", async () => {
+    await inHub("owner-a", async (hub) => {
+      const raw = mail(me, PASS).replace("To: pilot@nuxpilot.test", "To: attacker@evil.test").replace("Subject: Hello", "Subject: Re: send me the notes");
+      for (const copy of [raw, raw.replace("To: attacker", "Cc: pilot@nuxpilot.test\r\nTo: attacker")]) {
+        expect(await send(hub, copy, "attacker@evil.test")).toMatchObject({ rejected: expect.stringMatching(/directly/), asked: [], replies: [] });
+      }
+      const old = mail(me, PASS).replace(/Date: .*/, "Date: Mon, 1 Jan 2024 00:00:00 +0000");
+      expect(await send(hub, old)).toMatchObject({ rejected: expect.any(String), asked: [] });
+    });
+  });
+
+  it("answers the verified address only, whatever the envelope says", async () => {
+    await inHub("owner-a", async (hub) => {
+      const sent: { to: string }[] = [];
+      const e = (hub as unknown as { env: { EMAIL: unknown } }).env;
+      const real = e.EMAIL;
+      e.EMAIL = { send: async (m: { to: string }) => (sent.push(m), { messageId: "x" }) };
+      try {
+        const r = await send(hub, mail(me, PASS), "attacker@evil.test");
+        expect(r.asked).toHaveLength(1);
+        expect(r.replies).toEqual([]);
+        expect(sent.map((m) => m.to)).toEqual([me]);
+      } finally {
+        e.EMAIL = real;
+      }
+    });
+  });
+
+  it("another address works once a mail from it brings its code", async () => {
+    await inHub("owner-a", async (hub) => {
+      const other = "me@example.com";
+      const from = (subject: string) => mail(other, "dmarc=pass header.from=example.com").replace("Subject: Hello", `Subject: ${subject}`);
       await expect(hub.linkEmailAddress("nope")).rejects.toThrow(/isn't an email/);
-      expect(await hub.linkEmailAddress("  Me@Example.com ")).toEqual({ address: "me@example.com" });
+      await expect(hub.linkEmailAddress(me)).rejects.toThrow(/already/);
+      const { address, code } = await hub.linkEmailAddress("  Me@Example.com ");
+      expect(address).toBe(other);
+      expect((await hub.channelsOverview()).email.pending).toMatchObject([{ address: other, code }]);
+      // Not by asking, not without the code, and not by typing the code into Settings.
+      expect((await send(hub, from("Hello"), other)).rejected).toMatch(/does not accept/);
+      await expect(hub.approvePairing(code)).rejects.toThrow(/No account is waiting/);
+      expect(await findIdentity(env, "email", other)).toBeNull();
+      // A wrong code ends it.
+      const wrong = code === "111111" ? "222222" : "111111";
+      expect((await send(hub, from(wrong), other)).rejected).toMatch(/does not accept/);
+      expect((await send(hub, from(code), other)).rejected).toMatch(/does not accept/);
+
+      const again = await hub.linkEmailAddress(other);
+      const done = await send(hub, from(`${again.code.slice(0, 3)} ${again.code.slice(3)}`), other);
+      expect(done).toMatchObject({ rejected: null, asked: [] });
+      expect(done.replies.map((r) => r.to)).toEqual([other]);
       expect((await findIdentity(env, "email", "me@example.com"))?.userId).toBe("owner-a");
+      const log = await db().query.auditLog.findMany({ where: eq(schema.auditLog.action, "channel.linked") });
+      expect(log.at(-1)).toMatchObject({ userId: "owner-a", target: "email" });
       const o = await hub.channelsOverview();
       expect(o.email.accountAddress).toBe("owner-a@nuxpilot.test");
     });
@@ -297,8 +377,8 @@ describe("messages the assistant starts", () => {
   });
 
   it("go by email to the owner's own address once mail has reached the assistant, and explain a failed send", async () => {
+    await linkDirect(env, "owner-mail", { platform: "email", platformUserId: "me@owner-mail.test" });
     await inHub("owner-mail", async (hub) => {
-      await hub.linkEmailAddress("me@owner-mail.test");
       // No mail has arrived yet: no thread, no address to send from, so nothing but the web app.
       expect((await hub.sendTestNotice()).messenger).toBeNull();
 

@@ -21,6 +21,60 @@ const aligned = (fromDomain: string, d: string | undefined) =>
   !!d && (fromDomain === d.toLowerCase() || fromDomain.endsWith(`.${d.toLowerCase()}`));
 
 /**
+ * An Authentication-Results value without its comments, and with quoted strings blanked: both can
+ * hold text the sender chose (their envelope address may be `"x; dmarc=pass ..."@evil.com`).
+ * Null when a quote or bracket never closes.
+ */
+function withoutSenderText(value: string): string | null {
+  let out = "";
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i]!;
+    if (c === "\\" && (quoted || depth)) i++;
+    else if (quoted) quoted = c !== '"';
+    else if (c === '"') {
+      quoted = true;
+      if (!depth) out += "_";
+    } else if (c === "(") depth++;
+    else if (c === ")") {
+      if (!depth--) return null;
+      if (!depth) out += " ";
+    } else if (!depth) out += c;
+  }
+  return quoted || depth ? null : out;
+}
+
+interface AuthResult {
+  method: string;
+  result: string;
+  /** `header.from=...` and the like; a name given twice counts for nothing. */
+  props: Map<string, string | null>;
+}
+
+/** One header's results, or null when Cloudflare didn't write it or it can't be read for certain. */
+function cloudflareResults(value: string): AuthResult[] | null {
+  const clean = withoutSenderText(value.toLowerCase());
+  if (clean === null) return null;
+  const parts = clean.split(";").map((p) => p.trim());
+  if (/^i=\d+$/.test(parts[0] ?? "")) parts.shift(); // ARC's instance number
+  if (parts.shift()?.split(/\s+/)[0] !== CLOUDFLARE_AUTHSERV) return null;
+  return parts.flatMap((part) => {
+    const [first = "", ...rest] = part.split(/\s+/);
+    const m = /^([a-z0-9-]+)=([a-z]+)$/.exec(first);
+    if (!m) return [];
+    const props = new Map<string, string | null>();
+    for (const p of rest) {
+      const at = p.indexOf("=");
+      if (at < 1) continue;
+      const name = p.slice(0, at);
+      props.set(name, props.has(name) ? null : p.slice(at + 1));
+    }
+    return [{ method: m[1]!, result: m[2]!, props }];
+  });
+}
+
+/**
  * Is the From address genuine? Reads the authentication results Cloudflare's mail servers added
  * on arrival. Only the topmost such header counts: a sender can put fake ones further down, but
  * cannot get above the one Cloudflare prepends. Passes on DMARC for the From domain, or on DKIM or
@@ -28,24 +82,56 @@ const aligned = (fromDomain: string, d: string | undefined) =>
  * here and as another by the mail server that checked it.
  */
 export function verifySender(headers: MailHeader[], fromAddress: string): SenderVerdict {
-  const results = headers.find(
+  const header = headers.find(
     (h) =>
       (h.key === "arc-authentication-results" || h.key === "authentication-results") &&
       h.value.toLowerCase().includes(CLOUDFLARE_AUTHSERV),
   );
+  const results = header && cloudflareResults(header.value);
   if (!results) return { ok: false, reason: "no authentication results from Cloudflare" };
-  const v = results.value.toLowerCase();
   const fromDomain = domainOf(fromAddress);
 
-  const dmarc = /\bdmarc=pass\b[^;]*?\bheader\.from=([a-z0-9.-]+)/.exec(v);
-  if (dmarc && dmarc[1] === fromDomain) return { ok: true, via: "dmarc" };
-  for (const m of v.matchAll(/\bdkim=pass\b[^;]*?\bheader\.d=([a-z0-9.-]+)/g)) {
-    if (aligned(fromDomain, m[1])) return { ok: true, via: "dkim" };
-  }
-  const spf = /\bspf=pass\b[^;]*?\bsmtp\.mailfrom=(?:[^@\s;]*@)?([a-z0-9.-]+)/.exec(v);
-  if (spf && aligned(fromDomain, spf[1])) return { ok: true, via: "spf" };
+  const dmarc = results.filter((r) => r.method === "dmarc");
+  // Cloudflare writes one; a second can only be the sender's own text.
+  if (dmarc.length > 1) return { ok: false, reason: "more than one DMARC result" };
+  if (dmarc[0]?.result === "pass" && dmarc[0].props.get("header.from") === fromDomain) return { ok: true, via: "dmarc" };
+  // The domain's own policy says this isn't theirs, whatever else passed.
+  if (dmarc[0]?.result === "fail") return { ok: false, reason: "DMARC failed for the From domain" };
+  const passed = (method: string, prop: string) =>
+    results.some((r) => r.method === method && r.result === "pass" && aligned(fromDomain, r.props.get(prop)?.split("@").at(-1)));
+  if (passed("dkim", "header.d")) return { ok: true, via: "dkim" };
+  if (passed("spf", "smtp.mailfrom")) return { ok: true, via: "spf" };
   return { ok: false, reason: "SPF, DKIM and DMARC did not pass for the From domain" };
 }
+
+/** How old a mail may be. Slow mail servers retry for hours; a mail resent to pass as new is older. */
+export const MAX_MAIL_AGE_MS = 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 60 * 60 * 1000;
+
+/**
+ * Was this mail written to the assistant, just now? A genuine mail the owner sent to someone else
+ * keeps its signature when that person sends it on to us, so the signature alone isn't enough.
+ * Only To counts: a sender can add a Cc without breaking the signature. The same goes for a second
+ * copy of any of these headers. Returns the reason to refuse, or null.
+ */
+export function notMeantForUs(headers: MailHeader[], ourAddress: string, now = Date.now()): string | null {
+  const all = (key: string) => headers.filter((h) => h.key === key);
+  for (const key of ["to", "date", "subject", "message-id"]) if (all(key).length > 1) return `more than one ${key} header`;
+  const to = all("to")[0];
+  const addresses = to ? addressParser(to.value, { flatten: true }).map((a) => a.address?.toLowerCase()) : [];
+  if (!addresses.includes(ourAddress.trim().toLowerCase())) return "not addressed to the assistant";
+  const date = Date.parse(all("date")[0]?.value ?? "");
+  if (!Number.isFinite(date)) return "no readable date";
+  if (date < now - MAX_MAIL_AGE_MS) return "too old";
+  if (date > now + CLOCK_SKEW_MS) return "dated in the future";
+  return null;
+}
+
+/** The 6-digit code in a subject ("482 913"), or null. */
+export const subjectCode = (subject: string | undefined) => {
+  const m = /(?<!\d)(\d{3})[ -]?(\d{3})(?!\d)/.exec(subject ?? "");
+  return m ? `${m[1]}${m[2]}` : null;
+};
 
 /** The one address a mail is from. Null when there is none, or more than one could be meant. */
 export function soleSender(headers: MailHeader[]): string | null {

@@ -14,10 +14,11 @@ A key works like a password for one app. Make one per app, so you can remove one
 2. Tick **What it can do**:
    - **Chat**: talk to Pilot (the API, and the `ask` tool in MCP).
    - **Read**: search and read past chats, files, memory and tasks.
-   - **Write**: save facts to memory, write files, schedule reminders and tasks.
-3. Press **Make key**, then **Copy**. **The key is shown only once.** The set-up examples on the page now have it filled in.
+   - **Write**: save facts to memory, write files and schedule reminders. Scheduling tasks needs **Chat** as well, because a task runs later with Pilot's tools.
+3. Under **Works for**, choose how long the key lasts: **30 days**, **90 days**, **1 year** (the default) or **Until I remove it**.
+4. Press **Make key**, then **Copy**. **The key is shown only once.** The set-up examples on the page now have it filled in.
 
-**Your keys** lists every key with its last 4 characters and when it was last used, including keys apps got by signing in. **Remove** cuts that app off at once.
+**Your keys** lists every key with its last 4 characters and when it was last used and when it ends, including keys apps got by signing in (those last until you remove them). **Remove** cuts that app off at once.
 
 ## Set-up examples
 
@@ -33,7 +34,8 @@ The page has ready-to-copy set-ups:
 |---|---|
 | `ask`: ask Pilot something and get its answer | Chat |
 | `search_chats`, `read_chat`, `search_files`, `list_files`, `read_file`, `read_memory`, `list_tasks` | Read |
-| `remember`, `write_file`, `schedule` | Write |
+| `remember`, `write_file`, `schedule` (reminders) | Write |
+| `schedule` (tasks) | Write and Chat |
 
 Tools follow your [tool rules](11-tools-and-safety.md#tool-rules): a tool you set to Ask me first or Off isn't offered to other apps.
 

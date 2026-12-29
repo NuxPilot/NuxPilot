@@ -24,6 +24,47 @@ async function remove(id: string) {
 
 onMounted(load);
 
+interface SessionView { id: string; device: string; createdAt: number; usedAt: number; current: boolean }
+const { data: sessionData, refresh: refreshSessions } = await useFetch<{ sessions: SessionView[] }>("/api/settings/sessions");
+const sessions = computed(() => sessionData.value?.sessions ?? []);
+const signingOut = ref("");
+
+/** One device, or every other one. */
+async function signOut(s?: SessionView) {
+  const ok = await dialogs.confirm({
+    title: s ? `Sign out ${s.device}?` : "Sign out all other devices?",
+    description: `${s ? "It has" : "They have"} to sign in again to use NuxPilot. This device stays signed in.`,
+    confirmLabel: "Sign out",
+    danger: true,
+  });
+  if (!ok) return;
+  signingOut.value = s?.id ?? "all";
+  try {
+    await $fetch(`/api/settings/sessions${s ? `/${encodeURIComponent(s.id)}` : ""}`, { method: "DELETE" });
+    dialogs.ok(s ? `Signed out ${s.device}` : "Signed out your other devices");
+  } catch (e) {
+    dialogs.fail("Could not sign out", errorText(e));
+  } finally {
+    signingOut.value = "";
+    await refreshSessions();
+  }
+}
+
+const password = reactive({ current: "", next: "" });
+const saving = ref(false);
+async function changePassword() {
+  saving.value = true;
+  const { error } = await authClient.changePassword({ currentPassword: password.current, newPassword: password.next, revokeOtherSessions: true });
+  saving.value = false;
+  if (error) {
+    dialogs.fail("Could not change your password", error.message);
+    return;
+  }
+  password.current = password.next = "";
+  dialogs.ok("Password changed", "Your other devices are signed out.");
+  await refreshSessions();
+}
+
 const diag = ref<unknown>(null);
 const running = ref(false);
 async function runDiag() {
@@ -52,6 +93,33 @@ async function runDiag() {
     </ul>
     <p v-else class="text-sm text-muted">No passkeys yet.</p>
     <div><UButton icon="i-lucide-plus" label="Add a passkey" @click="add" /></div>
+  </UPageCard>
+
+  <UPageCard title="Password" description="Changing it signs out every other device. Your passkeys keep working." variant="subtle">
+    <form class="flex flex-col gap-4 max-w-sm" @submit.prevent="changePassword">
+      <UFormField label="Current password">
+        <UInput v-model="password.current" type="password" autocomplete="current-password" class="w-full" />
+      </UFormField>
+      <UFormField label="New password" help="At least 12 characters">
+        <UInput v-model="password.next" type="password" autocomplete="new-password" minlength="12" class="w-full" />
+      </UFormField>
+      <div><UButton type="submit" label="Change password" :loading="saving" :disabled="!password.current || password.next.length < 12" /></div>
+    </form>
+  </UPageCard>
+
+  <UPageCard title="Signed-in devices" description="If you don't know one, sign it out and change your password." variant="subtle">
+    <ul class="divide-y divide-default -my-2">
+      <li v-for="s in sessions" :key="s.id" class="flex items-center gap-3 py-2" data-session>
+        <UIcon name="i-lucide-monitor-smartphone" class="size-5 text-muted shrink-0" />
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-medium truncate">{{ s.device }}</p>
+          <p class="text-xs text-muted">Signed in {{ dayOnly(s.createdAt) }} · last used {{ dayOnly(s.usedAt) }}</p>
+        </div>
+        <UBadge v-if="s.current" label="This device" color="success" variant="subtle" size="sm" />
+        <UButton v-else label="Sign out" size="sm" color="neutral" variant="ghost" :loading="signingOut === s.id" @click="signOut(s)" />
+      </li>
+    </ul>
+    <div v-if="sessions.length > 1"><UButton label="Sign out all other devices" icon="i-lucide-log-out" color="neutral" variant="outline" :loading="signingOut === 'all'" @click="signOut()" /></div>
   </UPageCard>
 
   <UPageCard title="Diagnostics" description="Runs a fixed skill in the sandbox: an allowed host gets a secret injected, a blocked host is refused." variant="subtle">

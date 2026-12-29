@@ -1,6 +1,6 @@
 import { type StreamCallback, Think, type ThinkScheduledTasks, type TurnConfig } from "@cloudflare/think";
 import type { MessengerConversationTarget, MessengerEvent } from "@cloudflare/think/messengers";
-import { createDb, DEFAULT_ASSISTANT_NAME, getAssistantName, revokeChatShares, type ShareView } from "@nuxpilot/db";
+import { createDb, DEFAULT_ASSISTANT_NAME, getAssistantName, revokeChatShares, type ShareView, writeAudit } from "@nuxpilot/db";
 import { type AgentContext, callable } from "agents";
 import { Browser, browserRun } from "agents/browser";
 import { browserTool, type BrowserToolOutput } from "agents/browser/ai-sdk";
@@ -8,7 +8,7 @@ import type { AgentEmail } from "agents/email";
 import type { AgentMcpOAuthProvider } from "agents/mcp/do-oauth-client-provider";
 import { type BrowserSites, cleanBrowserSites, DEFAULT_BROWSER_SITES, guardrailsFor } from "../browser-sites";
 import { burstSteps, type CommandName, parseCommand } from "../channels/commands";
-import { findIdentity, touchIdentity } from "../channels/identity";
+import { findIdentity, type PendingEmail, touchIdentity } from "../channels/identity";
 import type { VoiceSettings } from "../channels/voice";
 import type { SetupFetch, WebhookSetup } from "../channels/webhook-setup";
 import { chatExcerpt, type ChatHit, ChatIndex } from "../chat-index";
@@ -39,7 +39,7 @@ import { Caller, type TokenCount } from "./caller";
 import { Chat } from "./chat";
 import { Helper } from "./helper";
 import { CommandDesk } from "./command-desk";
-import { burstMessages, messageIds } from "./message-text";
+import { burstMessages, messageIds, ownBurst } from "./message-text";
 import { Backup } from "./hub/backup";
 import { ChannelSetup } from "./hub/channel-setup";
 import { ChannelStore } from "./hub/channel-store";
@@ -738,6 +738,8 @@ export class Hub extends Think<Env, HubState> implements McpHost {
       throw new Error(connectorError(err instanceof Error ? err.message : String(err), await this.#hasSignIn(id)));
     });
     void this.invalidateProfiles();
+    // The host only: some connector addresses hold a key.
+    await this.audit("connector.added", id, { name, host: url.host });
     return result;
   }
 
@@ -746,6 +748,7 @@ export class Hub extends Think<Env, HubState> implements McpHost {
     await this.removeMcpServer(id);
     this.sql`DELETE FROM mcp_policy WHERE server_id = ${id}`;
     void this.invalidateProfiles();
+    await this.audit("connector.removed", id);
   }
 
   @callable()
@@ -761,6 +764,7 @@ export class Hub extends Think<Env, HubState> implements McpHost {
     this.sql`INSERT INTO mcp_policy (server_id, policy) VALUES (${id}, ${policy})
              ON CONFLICT(server_id) DO UPDATE SET policy = excluded.policy`;
     void this.invalidateProfiles();
+    await this.audit("connector.approval", id, { policy });
   }
 
   /** RPC for chats: tool catalogue of every ready server. */
@@ -985,10 +989,14 @@ export class Hub extends Think<Env, HubState> implements McpHost {
     if (!identity || identity.userId !== this.name) return gate(senderId);
     await touchIdentity(this.env, identity.id, event.thread.id);
     await this.ensureMain();
+    // Only this sender was checked. Messages by anyone else that waited in the same thread are left
+    // out, by the command desk: Main would get them all as the owner's words.
+    const mixed = burstMessages(event).some((m) => m.author?.userId !== senderId);
     // A bare command (/new, /status, ...) is answered without a model turn. One among messages that
     // waited together takes them all to the desk, which hands the questions to Main.
-    const waited = burstMessages(event);
-    if (waited.some((m) => parseCommand(m.text))) {
+    const waited = ownBurst(event);
+    if (mixed) this.commands.requestStarting(platform, burstMessages(event).filter((m) => !waited.includes(m)).map((m) => m.id));
+    if (mixed || waited.some((m) => parseCommand(m.text))) {
       const { steps, dropped } = burstSteps(waited);
       const notForMain = [...dropped, ...steps.filter((s) => s.command).flatMap((s) => s.messages)];
       this.commands.requestStarting(platform, notForMain.map((m) => m.id));
@@ -1479,8 +1487,30 @@ export class Hub extends Think<Env, HubState> implements McpHost {
   }
 
   @callable()
-  async linkEmailAddress(address: string): Promise<{ address: string }> {
+  async linkEmailAddress(address: string): Promise<PendingEmail> {
     return this.channelSetup.linkEmailAddress(address);
+  }
+
+  @callable()
+  async cancelEmailAddress(address: string): Promise<void> {
+    return this.channelSetup.cancelEmailAddress(address);
+  }
+
+  /** For the hub's services: note in the audit log something that changes who or what may act. */
+  async audit(action: string, target?: string | null, detail?: unknown): Promise<void> {
+    await writeAudit(createDb(this.env.DB), { userId: this.name, action, target, detail })
+      .catch((err) => console.warn("[audit] not written", JSON.stringify({ action, error: String(err) })));
+  }
+
+  /** RPC from the web app, after devices were signed out: open connections end, and only a signed-in one gets back in. */
+  async disconnectClients(): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(1012, "Sign-in changed");
+      } catch {
+        // Already closing.
+      }
+    }
   }
 
   /** Restart after a channel change so messengers remount. Tests turn it off. */

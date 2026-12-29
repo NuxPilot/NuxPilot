@@ -6,6 +6,7 @@ import { workerRequest } from "./engine";
 
 export interface OwnerSession {
   userId: string;
+  sessionId: string;
   user: { id: string; email: string; name: string };
 }
 
@@ -24,5 +25,5 @@ export async function requireOwner(event: H3Event): Promise<OwnerSession> {
   if (!session) throw new HTTPError({ status: 401, statusText: "Sign in required" });
   const ownerId = await getOwnerId(createDb(env.DB));
   if (session.user.id !== ownerId) throw new HTTPError({ status: 403, statusText: "Not the owner" });
-  return { userId: session.user.id, user: session.user };
+  return { userId: session.user.id, sessionId: session.session.id, user: session.user };
 }

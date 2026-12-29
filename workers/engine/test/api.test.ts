@@ -65,6 +65,11 @@ describe("MCP tools", () => {
   it("names the assistant, filters by scope and by the owner's tool rules", () => {
     expect(mcpToolDefs("Ada")[0]!.title).toBe("Ask Ada");
     expect(toolsFor("Pilot", ["write"], {}).map((t) => t.name)).toEqual(["remember", "write_file", "schedule"]);
+    // A task runs later as the whole assistant, so a key that may not chat can't leave one.
+    const kinds = (scopes: ("write" | "chat")[]) => (toolsFor("Pilot", scopes, {}).find((t) => t.name === "schedule")!.inputSchema.properties.kind as { enum: string[] }).enum;
+    expect(kinds(["write"])).toEqual(["reminder"]);
+    expect(kinds(["write", "chat"])).toEqual(["reminder", "task"]);
+    expect(checkArgs(toolsFor("Pilot", ["write"], {}).find((t) => t.name === "schedule")!, { title: "x", kind: "task", text: "y" })).toMatch(/must be one of reminder/);
     expect(toolsFor("Pilot", ["write"], { set_context: "ask" }).map((t) => t.name)).toEqual(["write_file", "schedule"]);
     // read_memory and ask have no rule of their own.
     expect(toolsFor("Pilot", ["read", "chat"], { search_chats: "deny", read_chat: "deny", search_files: "deny", ls: "deny", read: "deny", list_tasks: "deny" }).map((t) => t.name)).toEqual([
