@@ -63,7 +63,7 @@ To tell you when a new version is out, NuxPilot fetches a small file from the Nu
 - No id is sent, so different copies can't be told apart or followed over time.
 - The request comes from Cloudflare's network, not from your own internet connection, so it doesn't reveal your IP address. In Docker it comes from the computer NuxPilot runs on.
 
-To switch the check off, add `"updateCheck": false` to `.nuxpilot/settings.json` and run `pnpm nuxpilot deploy`. In Docker, put `NUXPILOT_UPDATE_CHECK=off` in `.env` and run `docker compose up -d`. You then won't see "Update available" notices.
+To switch the check off, add `"updateCheck": false` to `.nuxpilot/settings.json` and run `pnpm nuxpilot deploy`. For a copy made with `--name pilot-test`, the file is `.nuxpilot/pilot-test/settings.json` and the command is `pnpm nuxpilot deploy --name pilot-test`. In Docker, put `NUXPILOT_UPDATE_CHECK=off` in `.env` and run `docker compose up -d`. You then won't see "Update available" notices.
 
 ## Export your data
 

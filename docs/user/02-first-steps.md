@@ -4,7 +4,7 @@
 
 1. Open your NuxPilot address in a browser. A new install sends you to the **Setup** page.
 2. Fill in **Your name**, **Email** and a **Password** of 12 characters or more.
-3. Fill in **Setup token**: the `SETUP_TOKEN` secret you made during install. (On `localhost` no token is needed.)
+3. Fill in **Setup token**: setup showed it at the end of the install. It's also in `.nuxpilot/secrets.json` as `SETUP_TOKEN` (for a copy made with `--name pilot-test`, in `.nuxpilot/pilot-test/secrets.json`). In Docker, it's in the log.
 4. Press **Create owner account**.
 
 The first account becomes the **owner**, and sign-ups close for good. Nobody else can create an account, even with the setup page address.
