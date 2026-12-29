@@ -16,6 +16,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the last step needs the history
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -33,3 +35,6 @@ jobs:
           title="NuxPilot ${GITHUB_REF_NAME#v}"
           case "$GITHUB_REF_NAME" in v0.*) title="$title (beta)" ;; esac
           gh release create "$GITHUB_REF_NAME" release/latest.json --verify-tag --title "$title" --notes-file release/notes.md
+      # New installs clone this branch, and Docker installs pull it.
+      - name: Move the release branch to this version
+        run: git push origin "$GITHUB_SHA:refs/heads/release"

@@ -63,11 +63,12 @@ try {
     const { latestRelease } = await import("./lib/release.mjs");
     const name = cleanName(options.name);
     if (!existsSync(join(root, ".git"))) throw new Error("This folder isn't a git clone, so it can't update itself. Clone the repository, copy your .nuxpilot folder into it, and run: pnpm nuxpilot deploy");
-    // A release is a tag. Moving the branch forward to it keeps a normal clone, and git refuses
-    // rather than overwrite changes of the owner's own.
+    // A release is a tag, and the newest code is master, whichever branch was cloned. Moving the
+    // branch forward keeps a normal clone, and git refuses rather than overwrite changes of the
+    // owner's own.
     run("git fetch --tags --force origin");
     const tag = options.unreleased ? null : latestRelease(output("git tag --list"));
-    run(tag ? `git merge --ff-only ${tag}` : "git pull --ff-only");
+    run(`git merge --ff-only ${tag ?? "origin/master"}`);
     run("pnpm install --frozen-lockfile");
     // A new process, so the version just downloaded does the deploying.
     run(`node scripts/nuxpilot.mjs deploy --name ${name}`);

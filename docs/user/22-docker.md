@@ -30,7 +30,7 @@ It's a beta: Cloudflare calls parts of the runtime it uses experimental. Back up
 ## Install
 
 ```sh
-git clone https://github.com/NuxPilot/NuxPilot.git
+git clone -b release https://github.com/NuxPilot/NuxPilot.git
 cd NuxPilot
 docker compose up -d --build
 docker compose logs nuxpilot
@@ -57,7 +57,7 @@ Telegram, Slack, WhatsApp and Messenger send messages to that address, so it has
 
 ## Update
 
-Make a backup first, then:
+Make a backup first. Then, in your NuxPilot folder, get the latest release and start it:
 
 ```sh
 git pull

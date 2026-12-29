@@ -13,6 +13,8 @@ People update with one command, and may skip versions. So **every release must u
 
 Version numbers: the last number for fixes, the middle one for new features. Everything below 1.0.0 is the beta, and the release title says so. When 1.0.0 comes, take the beta notes out of `README.md` and `docs/user/README.md`.
 
+The workflow then moves the `release` branch to the new version. New installs clone that branch and Docker installs pull it, so nobody gets unreleased code from `master`. Never push to `release` yourself.
+
 ## Rules for changes to stored data
 
 `scripts/lib/release.test.mjs` fails when the first three are broken.

@@ -18,9 +18,11 @@ Optional:
 ### 1. Get the code
 
 ```sh
-git clone https://github.com/NuxPilot/NuxPilot.git
+git clone -b release https://github.com/NuxPilot/NuxPilot.git
 cd NuxPilot
 ```
+
+`-b release` gets the latest release. Without it you get the newest code, which may not be finished.
 
 ### 2. Run setup
 
