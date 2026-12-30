@@ -33,6 +33,7 @@ export default defineHandler(async (event) => {
       vendor: p.vendor,
       byokAlias: p.byokAlias,
       maxOutputTokens: p.maxOutputTokens,
+      contextTokens: p.contextTokens,
       inputUsdPerMtok: p.inputUsdPerMtok,
       outputUsdPerMtok: p.outputUsdPerMtok,
       active: p.active,

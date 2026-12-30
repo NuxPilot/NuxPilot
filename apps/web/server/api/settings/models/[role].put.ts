@@ -42,6 +42,12 @@ export default defineHandler(async (event) => {
     }
   }
 
+  // The page greys these out; this is for an id typed by hand.
+  if (input.provider === "own_server") {
+    const unfit = (await engine.ownServerModels(userId, role).catch(() => [])).find((m) => m.id === input.model)?.unfit;
+    if (unfit) throw new HTTPError({ status: 400, statusText: `${input.model} can't do this job. ${unfit}` });
+  }
+
   const row = {
     label: `${role} model`,
     provider: input.provider,
@@ -53,6 +59,7 @@ export default defineHandler(async (event) => {
     maxOutputTokens: input.maxOutputTokens ?? null,
     inputUsdPerMtok: input.inputUsdPerMtok ?? null,
     outputUsdPerMtok: input.outputUsdPerMtok ?? null,
+    contextTokens: input.contextTokens ?? null,
     active: true,
     updatedAt: new Date(),
   };

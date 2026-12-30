@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { internetOnly } from "./network.mjs";
+import { internetOnly, modelServer } from "./network.mjs";
 
 // Nothing here needs the internet: what matters is that private addresses are refused.
 const FETCH = `async (q) => { try { return new Response(await (await fetch(new URL(q.url).searchParams.get("u"))).text()); } catch (e) { return new Response("refused: " + e.message); } }`;
@@ -17,6 +17,33 @@ const worker = {
     return env.LOADER.get("s", () => ({ compatibilityDate: "2026-12-01", mainModule: "m.js", modules: { "m.js": ${JSON.stringify(`export default { fetch: ${FETCH} }`)} } })).getEntrypoint().fetch(q);
   } }`,
 };
+
+test("only the engine's model server way reaches the owner's network", async () => {
+  const home = createServer((_q, r) => r.end("a model")).listen(0, "127.0.0.1");
+  await new Promise((r) => home.once("listening", r));
+  const url = `http://127.0.0.1:${home.address().port}/`;
+  const engine = {
+    ...worker,
+    serviceBindings: { MODEL_SERVER: modelServer },
+    // The model server's way, an ordinary fetch, and the same from a skill's code.
+    script: `export default { async fetch(q, env) {
+      const u = new URL(q.url).searchParams.get("u");
+      const plain = ${FETCH};
+      const skill = env.LOADER.get("s", () => ({ compatibilityDate: "2026-12-01", mainModule: "m.js", modules: { "m.js": "export default { fetch: async (q, env) => new Response(String(env.MODEL_SERVER) + ' ' + await (await (" + ${JSON.stringify(FETCH)} + ")(q)).text()) }" } })).getEntrypoint();
+      return Response.json([await (await env.MODEL_SERVER.fetch(u)).text(), await (await plain(q)).text(), await (await skill.fetch(q)).text()]);
+    } }`,
+  };
+  const mf = new Miniflare(convertV4MiniflareOptions({ telemetry: { enabled: false }, cf: false, workers: internetOnly([engine]) }));
+  try {
+    const [model, plain, skill] = await (await mf.dispatchFetch(`http://x/?u=${encodeURIComponent(url)}`)).json();
+    assert.equal(model, "a model");
+    assert.match(plain, /^refused: .*own network/);
+    assert.match(skill, /^undefined refused: .*own network/);
+  } finally {
+    await mf.dispose();
+    home.close();
+  }
+});
 
 test("addresses on the owner's own network are refused, unless allowed", async () => {
   const home = createServer((_q, r) => r.end("router page")).listen(0, "127.0.0.1");

@@ -22,7 +22,7 @@ export const settings = sqliteTable("settings", {
 export const MODEL_ROLES = ["chat", "background", "reflection", "coding", "chat_fallback", "background_fallback", "vision"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
-export const MODEL_PROVIDERS = ["workers_ai", "gateway_catalog", "gateway_byok", "direct_byok", "chatgpt_plan"] as const;
+export const MODEL_PROVIDERS = ["workers_ai", "gateway_catalog", "gateway_byok", "direct_byok", "chatgpt_plan", "own_server"] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
 export const DIRECT_VENDORS = ["deepseek", "anthropic", "openai", "google"] as const;
@@ -49,6 +49,8 @@ export const modelProfiles = sqliteTable(
     /** direct_byok only: encrypted key in `credentials`. */
     credentialId: text("credential_id").references(() => credentials.id, { onDelete: "set null" }),
     maxOutputTokens: integer("max_output_tokens"),
+    /** How many tokens the model can take in: longer chats are summarised to fit. Null = unknown. */
+    contextTokens: integer("context_tokens"),
     /** Owner-entered prices for cost estimates (USD per million tokens). Null = unknown, counted as 0. */
     inputUsdPerMtok: real("input_usd_per_mtok"),
     outputUsdPerMtok: real("output_usd_per_mtok"),

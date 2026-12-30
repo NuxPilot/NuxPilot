@@ -15,6 +15,7 @@
     "@ai-sdk/deepseek": "3.0.105",
     "@ai-sdk/google": "4.0.149",
     "@ai-sdk/openai": "4.0.144",
+    "@ai-sdk/openai-compatible": "3.0.112",
     "@ai-sdk/provider": "4.0.43",
     "@chat-adapter/messenger": "4.49.0",
     "@chat-adapter/shared": "4.49.0",

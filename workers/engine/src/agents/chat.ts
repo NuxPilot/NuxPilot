@@ -28,9 +28,10 @@ import { D1BlockProvider, d1ReadOnly } from "../memory";
 import { alreadyDenied, DENIED_REASON, explainDenials } from "../denials";
 import { isFakeModel } from "../models/fake";
 import { failureReason, withFallback } from "../models/fallback";
+import { fitted, type SavedSummary } from "../models/fit";
 import { paced } from "../models/paced";
 import { loadActiveProfile, loadFirstProfile, loadSmallJobProfiles, recordFallback } from "../models/profiles";
-import { defaultProfile, type ModelProfile, type ModelRole, parseModelChoice, resolveModel } from "../models/registry";
+import { contextOf, defaultProfile, type ModelProfile, type ModelRole, parseModelChoice, resolveModel } from "../models/registry";
 import { KnownLinks, linkBlockReason, linksIn } from "../links";
 import { fileTools, runCodeTool } from "../run-code";
 import { headingsKept } from "../page-headings";
@@ -84,6 +85,9 @@ const SYSTEM_PROMPT = `You are a capable personal assistant working for one pers
 const NOT_HERE = `
 
 This NuxPilot is self-hosted by the owner, and there you have no web_fetch and no browser. Answer from what web_search returns and cite its addresses; say so when a result is too short to be sure. Ignore what is said above about those two tools.`;
+
+/** The summary of a chat too long for its model (models/fit.ts). */
+const SUMMARY_KEY = "context-summary";
 
 /**
  * One conversation. A facet of the owner's `Hub` (path /agents/hub/<userId>/sub/chat/<id>),
@@ -592,6 +596,7 @@ export class Chat extends Think<Env> {
   @callable()
   async clearChat(): Promise<void> {
     await this.clearMessages();
+    await this.ctx.storage.delete(SUMMARY_KEY);
     await (await parentHub(this)).chatCleared(this.name);
   }
 
@@ -783,9 +788,16 @@ export class Chat extends Think<Env> {
    */
   #modelWithBackup(main: ModelProfile, backup: ModelProfile | null, agent: string, onSwitch?: () => void) {
     const meta = (p: ModelProfile) => ({ agent, user: this.userId, provider: p.provider });
-    const primary = resolveModel(this.env, main, meta(main));
+    /** Within what the model takes in; the older part of a long chat is summarised (fit.ts). */
+    const model = (p: ModelProfile) =>
+      fitted(resolveModel(this.env, p, meta(p)), {
+        context: () => contextOf(this.env, p),
+        store: { get: () => this.ctx.storage.get<SavedSummary>(SUMMARY_KEY), put: (s) => this.ctx.storage.put(SUMMARY_KEY, s) },
+        onUsage: (usage) => void recordUsage(this.env, { userId: this.userId, chatId: this.name, agent: "summary", profile: p, usage }).catch(() => {}),
+      });
+    const primary = model(main);
     if (!backup) return primary;
-    return withFallback(primary, resolveModel(this.env, backup, meta(backup)), {
+    return withFallback(primary, model(backup), {
       onFallback: (err) => {
         onSwitch?.();
         const reason = failureReason(err);

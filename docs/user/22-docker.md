@@ -9,7 +9,7 @@ You can run NuxPilot on your own computer, a home server or a VPS instead of on 
 | | Cloudflare | Docker |
 |---|---|---|
 | Chats, memory, tasks, skills, files, research | Yes | Yes |
-| AI model | Free Cloudflare models, your own key, or your ChatGPT plan | **Your own key** (DeepSeek, Anthropic, OpenAI or Google) or your [ChatGPT Plus or Pro plan](04-models.md#use-your-chatgpt-plan) |
+| AI model | Free Cloudflare models, your own key, or your ChatGPT plan | **Your own key** (DeepSeek, Anthropic, OpenAI or Google) your [ChatGPT Plus or Pro plan](04-models.md#use-your-chatgpt-plan), or [a model on your own computer](04-models.md#use-a-model-on-your-own-computer) |
 | Web search | Yes | Basic search, or a free Firecrawl account |
 | Reading web pages with the web_fetch tool | Yes | No |
 | Browser tool, PDF export | Yes | No (export Word or HTML instead) |
@@ -25,7 +25,7 @@ It's a beta: Cloudflare calls parts of the runtime it uses experimental. Back up
 
 - **Docker** with Compose, and **git**
 - 2 GB of free memory
-- An API key from DeepSeek, Anthropic, OpenAI or Google, or ChatGPT Plus or Pro
+- An API key from DeepSeek, Anthropic, OpenAI or Google, ChatGPT Plus or Pro, or [a model on your own computer](04-models.md#use-a-model-on-your-own-computer)
 
 ## Install
 
@@ -87,5 +87,6 @@ Pilot can write and run its own code. On Cloudflare that runs behind several lay
 - Don't add more folders of your computer to it, and never give it the Docker socket.
 - Keep the limits in `compose.yaml` (`cap_drop`, `no-new-privileges`, memory).
 - Pilot, its skills and its connectors can't open addresses on your home network, such as your router's page or a NAS. To allow it, for example for a connector running at home, put `NUXPILOT_HOME_NETWORK=allow` in `.env` and run `docker compose up -d`. That opens the whole network to everything Pilot uses, so only do it if you need to.
+- The model server you connect in **Settings → Model** is the one exception. It works without that setting, and only for messages to the model: skills and connectors still can't open it.
 - That block is part of NuxPilot, not of Docker: the container itself can still reach your network. If you have sensitive devices on it, run NuxPilot on a separate machine or VPS.
 - Keep it up to date.

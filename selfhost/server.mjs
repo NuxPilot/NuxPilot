@@ -6,7 +6,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { startGate } from "./gate.mjs";
-import { internetOnly } from "./network.mjs";
+import { internetOnly, modelServer } from "./network.mjs";
 
 // The same address as in scripts/lib/install.mjs.
 const RELEASES = "https://github.com/NuxPilot/NuxPilot/releases/latest/download/latest.json";
@@ -65,6 +65,7 @@ const workers = [
     r2Buckets: { FILES: "nuxpilot-files" },
     durableObjects: { Hub: { className: "Hub", useSQLite: true }, DISCORD_LINK: { className: "DiscordLink", useSQLite: true } },
     workerLoaders: { LOADER: {} },
+    serviceBindings: { MODEL_SERVER: modelServer },
     workflows: {
       RESEARCH_WORKFLOW: { name: "nuxpilot-research", className: "ResearchWorkflow" },
       REFLECTION_WORKFLOW: { name: "nuxpilot-reflection", className: "ReflectionWorkflow" },

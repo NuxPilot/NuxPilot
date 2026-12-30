@@ -144,6 +144,6 @@ export async function collect(stream: ReadableStream<LanguageModelV4StreamPart>)
         end = part;
     }
   }
-  if (!end) throw new Error("OpenAI's answer ended early.");
+  if (!end) throw new Error("The answer ended early.");
   return { content, finishReason: end.finishReason, usage: end.usage, providerMetadata: end.providerMetadata, warnings };
 }

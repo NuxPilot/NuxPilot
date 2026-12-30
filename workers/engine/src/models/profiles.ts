@@ -1,6 +1,7 @@
 import { credentialAad, open } from "@nuxpilot/crypto";
 import { createDb, schema, writeAudit } from "@nuxpilot/db";
 import { and, eq } from "drizzle-orm";
+import { loadOwnServer } from "./own-server-store";
 import { defaultProfile, type ModelProfile, type ModelRole } from "./registry";
 
 /** Active profile for (user, role) from D1, with any direct-BYOK key decrypted. Null = use default. */
@@ -13,12 +14,15 @@ export async function loadActiveProfile(env: Env, userId: string, role: ModelRol
       eq(schema.modelProfiles.active, true),
     ),
   });
-  if (!row) return null;
+  return row ? profileFromRow(env, userId, row) : null;
+}
 
+/** A saved profile with what it needs to run: the maker's key, or where the owner's server is. */
+export async function profileFromRow(env: Env, userId: string, row: typeof schema.modelProfiles.$inferSelect): Promise<ModelProfile> {
   let apiKey: string | null = null;
   if (row.provider === "direct_byok") {
     if (!row.credentialId) throw new Error(`Model profile "${row.label}" has no API key`);
-    const cred = await db.query.credentials.findFirst({
+    const cred = await createDb(env.DB).query.credentials.findFirst({
       where: and(eq(schema.credentials.id, row.credentialId), eq(schema.credentials.userId, userId)),
     });
     if (!cred) throw new Error(`Model profile "${row.label}": API key not found`);
@@ -31,6 +35,8 @@ export async function loadActiveProfile(env: Env, userId: string, role: ModelRol
     vendor: row.vendor,
     byokAlias: row.byokAlias,
     apiKey,
+    ...(row.provider === "own_server" ? { server: await loadOwnServer(env, userId) } : {}),
+    contextTokens: row.contextTokens,
     maxOutputTokens: row.maxOutputTokens,
     inputUsdPerMtok: row.inputUsdPerMtok,
     outputUsdPerMtok: row.outputUsdPerMtok,

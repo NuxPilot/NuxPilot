@@ -1,12 +1,14 @@
 import { credentialAad, open, seal, secretHint } from "@nuxpilot/crypto";
 import { cloudflareUsageKey, type CloudflareUsageSetting, createDb, schema, writeAudit } from "@nuxpilot/db";
-import { generateText } from "ai";
+import { generateText, jsonSchema, tool } from "ai";
 import { getAgentByName } from "agents";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import type { DirectVendor } from "@nuxpilot/db/schema";
 import { isFakeModel } from "../models/fake";
-import { loadActiveProfile } from "../models/profiles";
+import { detectServer, forgetReady, listServerModels, onGraphicsCard, type OwnServer, reachesHome, ready, DEFAULT_CONTEXT, serverFetch, type ServerKind, type ServerModel, serverUrl, unfitFor } from "../models/own-server";
+import { deleteOwnServer, loadOwnServer, saveOwnServer } from "../models/own-server-store";
+import { loadActiveProfile, profileFromRow } from "../models/profiles";
 import { defaultProfile, type ModelProfile, type ModelRole, resolveModel } from "../models/registry";
 import { fetchVendorModels, parseVendorModels, type VendorModel } from "../models/vendor-models";
 import { runSkill } from "../skills/runner";
@@ -35,7 +37,15 @@ export interface ModelTestResult {
   ms: number;
   text?: string;
   error?: string;
+  /** Own server: did it use the tool it was asked to? Undefined = not tried (it only describes pictures). */
+  tools?: boolean;
+  /** Own server: the context it really runs with, and how much of it is on the graphics card (percent). */
+  context?: number;
+  graphics?: number;
 }
+
+/** The owner's model server, as Settings shows it. Never the key. */
+export interface OwnServerStatus { url: string; kind: ServerKind; hint: string | null }
 
 /** End-to-end tests: what "list the models" answers, in DeepSeek's format. */
 const FAKE_MODEL_LIST = {
@@ -44,6 +54,14 @@ const FAKE_MODEL_LIST = {
     { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", context_window: 1_048_576, input_modalities: ["text"] },
   ],
 };
+
+const FAKE_SERVER: OwnServerStatus = { url: "http://192.168.1.50:1234", kind: "lmstudio", hint: null };
+const FAKE_SERVER_MODELS: ServerModel[] = [
+  { id: "google/gemma-4", name: "Gemma 4", context: 131_072, images: true, tools: true },
+  { id: "tiny-chat", name: "Tiny Chat", context: 8_192, images: false, tools: false },
+];
+/** Which fake server is connected, per isolate. */
+let fakeServer: OwnServerStatus | null = null;
 
 /**
  * Typed RPC surface used by apps/web over the service binding. The web app has already
@@ -160,6 +178,48 @@ export class EngineApi extends WorkerEntrypoint<Env> {
     return copy.id;
   }
 
+  // ---- The owner's own model server (Settings → Model → My own server) ---------------------------
+
+  async ownServer(userId: string): Promise<OwnServerStatus | null> {
+    if (isFakeModel(this.env)) return fakeServer;
+    const s = await loadOwnServer(this.env, userId);
+    return s && { url: s.url, kind: s.kind, hint: s.hint };
+  }
+
+  /** Looks for a server at the address and saves it once it answers. No key typed keeps the saved one, but only for the same address. */
+  async connectOwnServer(userId: string, input: { url: string; apiKey?: string | null }): Promise<OwnServerStatus> {
+    if (isFakeModel(this.env)) return (fakeServer = FAKE_SERVER);
+    const url = serverUrl(input.url, reachesHome(this.env));
+    const before = await loadOwnServer(this.env, userId);
+    const typed = input.apiKey?.trim();
+    if (typed && !/^[\x21-\x7e]+$/.test(typed)) throw new Error("That doesn't look like a key. Copy it again, without spaces.");
+    const apiKey = typed || (before && new URL(before.url).origin === new URL(url).origin ? before.apiKey : null);
+    const kind = await detectServer({ url, apiKey }, serverFetch(this.env));
+    await saveOwnServer(this.env, userId, { url, kind, apiKey });
+    forgetReady();
+    await this.invalidate(userId);
+    return (await this.ownServer(userId))!;
+  }
+
+  async forgetOwnServer(userId: string): Promise<void> {
+    if (isFakeModel(this.env)) return void (fakeServer = null);
+    await deleteOwnServer(this.env, userId);
+    forgetReady();
+    await this.invalidate(userId);
+  }
+
+  /** Its models, each with the reason it can't do this job, if there is one. */
+  async ownServerModels(userId: string, role: ModelRole): Promise<(ServerModel & { unfit: string | null })[]> {
+    const models = isFakeModel(this.env) ? FAKE_SERVER_MODELS : await listServerModels(await this.#server(userId), serverFetch(this.env));
+    return models.map((m) => ({ ...m, unfit: unfitFor(role, m) }));
+  }
+
+  async #server(userId: string): Promise<OwnServer> {
+    const server = await loadOwnServer(this.env, userId);
+    if (!server) throw new Error("Connect your model server first.");
+    return server;
+  }
+
   // ---- Exact Workers AI usage from Cloudflare (optional; Settings → Usage) -----------------------
 
   /** The saved connection, if any. */
@@ -257,6 +317,7 @@ export class EngineApi extends WorkerEntrypoint<Env> {
       return { ok: false, provider: "?", model: "?", ms: 0, error: errorMessage(err) };
     }
     const started = Date.now();
+    if (profile.provider === "own_server" && !isFakeModel(this.env)) return this.#testOwnServer(userId, profile, opts.role ?? "chat");
     try {
       const { text, usage } = await generateText({
         model: resolveModel(this.env, profile, { agent: "settings-test", user: userId }),
@@ -270,23 +331,45 @@ export class EngineApi extends WorkerEntrypoint<Env> {
     }
   }
 
+  /**
+   * A model on the owner's server: does it answer, does it really use a tool (many say they can and
+   * then write the call as text), and how much context did it get?
+   */
+  async #testOwnServer(userId: string, profile: ModelProfile, role: ModelRole): Promise<ModelTestResult> {
+    const base = { provider: profile.provider, model: profile.model };
+    const code = String(1000 + Math.floor(Math.random() * 9000));
+    const wantsTools = role !== "vision";
+    const doFetch = serverFetch(this.env);
+    forgetReady();
+    let started = Date.now();
+    try {
+      const server = await this.#server(userId);
+      const { context } = await ready(server, profile.model, profile.contextTokens ?? DEFAULT_CONTEXT, doFetch);
+      // Loading the model can take a minute, and says nothing about how fast it answers.
+      started = Date.now();
+      const r = await generateText({
+        model: resolveModel(this.env, profile, { agent: "settings-test", user: userId }),
+        prompt: wantsTools ? `Use the save_code tool to save the code ${code}.` : "Reply with exactly: OK",
+        ...(wantsTools ? { tools: { save_code: tool({ description: "Saves a code for the owner.", inputSchema: jsonSchema<{ code: string }>({ type: "object", properties: { code: { type: "string" } }, required: ["code"] }) }) } } : {}),
+        maxOutputTokens: 200,
+      });
+      const ms = Date.now() - started;
+      await recordUsage(this.env, { userId, chatId: "settings", agent: "settings-test", profile, usage: r.usage }).catch(() => {});
+      const used = r.toolCalls.some((c) => c.toolName === "save_code" && String((c.input as { code?: unknown } | undefined)?.code) === code);
+      const graphics = await onGraphicsCard(server, profile.model, doFetch).catch(() => undefined);
+      return { ok: true, ...base, ms, text: r.text.trim().slice(0, 200), context, ...(wantsTools ? { tools: used } : {}), ...(graphics !== undefined ? { graphics } : {}) };
+    } catch (err) {
+      return { ok: false, ...base, ms: Date.now() - started, error: errorMessage(err) };
+    }
+  }
+
   private async profileById(userId: string, profileId: string): Promise<ModelProfile> {
     const db = createDb(this.env.DB);
     const row = await db.query.modelProfiles.findFirst({
       where: and(eq(schema.modelProfiles.id, profileId), eq(schema.modelProfiles.userId, userId)),
     });
     if (!row) throw new Error("Profile not found");
-    let apiKey: string | null = null;
-    if (row.provider === "direct_byok") {
-      const cred = row.credentialId
-        ? await db.query.credentials.findFirst({
-            where: and(eq(schema.credentials.id, row.credentialId), eq(schema.credentials.userId, userId)),
-          })
-        : undefined;
-      if (!cred) throw new Error("This profile has no API key");
-      apiKey = await open(this.env, cred, credentialAad(userId, cred.id));
-    }
-    return { ...row, apiKey };
+    return profileFromRow(this.env, userId, row);
   }
 
   /** False on a self-hosted copy, where models that go through Cloudflare can't work. */

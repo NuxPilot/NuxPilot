@@ -8,6 +8,7 @@ import { defaultSettingsMiddleware, type LanguageModel, wrapLanguageModel } from
 import { createAI } from "agents/models/ai-sdk";
 import { chatGptModel } from "./chatgpt";
 import { fakeModel } from "./fake";
+import { DEFAULT_CONTEXT, type OwnServer, ownServerModel, ready, serverFetch } from "./own-server";
 
 export type { ModelProvider, ModelRole };
 
@@ -18,6 +19,10 @@ export interface ModelProfile {
   byokAlias?: string | null;
   /** Direct BYOK only: decrypted key. Never leaves the engine. */
   apiKey?: string | null;
+  /** own_server only: where it is. Null once the owner removed it. */
+  server?: OwnServer | null;
+  /** How many tokens it takes in; longer chats are summarised to fit (fit.ts). Null = unknown. */
+  contextTokens?: number | null;
   maxOutputTokens?: number | null;
   inputUsdPerMtok?: number | null;
   outputUsdPerMtok?: number | null;
@@ -50,9 +55,13 @@ export function resolveModel(env: Env, profile: ModelProfile, metadata: Record<s
       return (await getAgentByName(env.Hub, owner)).chatGptAccess(refused);
     });
   }
+  if (profile.provider === "own_server") {
+    if (!profile.server) return failing(profile.model, NO_SERVER);
+    return ownServerModel(profile.server, profile.model, profile.contextTokens ?? DEFAULT_CONTEXT, metadata.agent, serverFetch(env));
+  }
   // Self-hosted (selfhost/): no Workers AI and no AI Gateway, so only the owner's own keys work.
   if (!env.AI && profile.provider !== "direct_byok") {
-    return noCloudflareModel(profile.model);
+    return failing(profile.model, NO_CLOUDFLARE);
   }
   const ai = env.AI ? createAI({ binding: env.AI, metadata: { app: "nuxpilot", ...metadata } }) : null;
   switch (profile.provider) {
@@ -78,13 +87,25 @@ export function resolveModel(env: Env, profile: ModelProfile, metadata: Record<s
   }
 }
 
+/** How many tokens this model takes in right now. Null = unknown. Fails when the owner's server is off. */
+export async function contextOf(env: Env, profile: ModelProfile): Promise<number | null> {
+  if (isFakeModel(env)) return null;
+  if (profile.provider !== "own_server") return profile.contextTokens ?? null;
+  if (!profile.server) throw new Error(NO_SERVER);
+  return (await ready(profile.server, profile.model, profile.contextTokens ?? DEFAULT_CONTEXT, serverFetch(env))).context;
+}
+
+const NO_SERVER = "Your model server isn't connected any more. Connect it again in Settings → Model.";
+const NO_CLOUDFLARE = "This NuxPilot runs without Cloudflare's models. Add an API key from DeepSeek, Anthropic, OpenAI or Google, or connect your ChatGPT plan or your own model server, in Settings → Model.";
+
 /**
- * Stands in for a model that needs Cloudflare, and says so when it is used. Not when it is made:
- * Think makes the default model before each turn, also when the owner's own model then answers.
+ * Stands in for a model that can't work, and says why when it is used. Not when it is made: Think
+ * makes the default model before each turn, also when the owner's own model then answers, and a
+ * backup can still take over.
  */
-function noCloudflareModel(modelId: string): LanguageModel {
+function failing(modelId: string, why: string): LanguageModel {
   const fail = async (): Promise<never> => {
-    throw new Error("This NuxPilot runs without Cloudflare's models. Add an API key from DeepSeek, Anthropic, OpenAI or Google, or connect your ChatGPT plan, in Settings → Model.");
+    throw new Error(why);
   };
   return { specificationVersion: "v4", provider: "none", modelId, supportedUrls: {}, doGenerate: fail, doStream: fail };
 }

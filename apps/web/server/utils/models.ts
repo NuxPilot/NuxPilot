@@ -20,6 +20,8 @@ export const profileInput = z
     /** Plaintext key, only for direct_byok. Omit to keep the stored key. */
     apiKey: z.string().trim().max(500).nullish(),
     maxOutputTokens: z.number().int().min(1).max(200_000).nullish(),
+    /** How many tokens the model takes in: chosen for an own server, else what the maker says. */
+    contextTokens: z.number().int().min(2_048).max(10_000_000).nullish(),
     inputUsdPerMtok: z.number().min(0).max(10_000).nullish(),
     outputUsdPerMtok: z.number().min(0).max(10_000).nullish(),
   })

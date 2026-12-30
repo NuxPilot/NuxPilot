@@ -13,6 +13,13 @@ const GUARD = `export default {
   },
 }`;
 
+/**
+ * The engine's own way to the owner's model server (LM Studio, Ollama), which is usually at home. A
+ * binding, so only the engine's code has it, and that uses it only for the address the owner saved in
+ * Settings. Skills and everything else the assistant opens still go through the guard.
+ */
+export const modelServer = { network: { allow: ["public", "private"], tlsOptions: { trustBrowserCas: true } } };
+
 /** The Workers, with everything they fetch going through a guard that only reaches the internet. */
 export function internetOnly(workers) {
   return [

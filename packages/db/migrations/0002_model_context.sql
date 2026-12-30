@@ -1,0 +1,1 @@
+ALTER TABLE `model_profiles` ADD `context_tokens` integer;

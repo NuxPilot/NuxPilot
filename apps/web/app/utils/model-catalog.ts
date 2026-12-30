@@ -6,8 +6,8 @@ import type { ModelProfileView } from "./model-profile";
  * AI Gateway routes, which have no list to ask for, use the short list here.
  */
 export type Vendor = NonNullable<ModelProfileView["vendor"]>;
-export type Maker = "cloudflare" | Vendor | "other";
-export type Route = "direct_byok" | "gateway_catalog" | "gateway_byok" | "chatgpt_plan";
+export type Maker = "cloudflare" | Vendor | "own" | "other";
+export type Route = "direct_byok" | "gateway_catalog" | "gateway_byok" | "chatgpt_plan" | "own_server";
 
 /** USD per million tokens. */
 export interface Price { input: number; output: number }
@@ -65,6 +65,7 @@ export const MAKERS: MakerInfo[] = [
       { id: "google/gemini-4-neon", name: "Gemini 4 Neon", price: { input: 3, output: 15 } },
     ],
   },
+  { value: "own", label: "My own server", description: "LM Studio, Ollama…", gateway: [] },
   { value: "other", label: "Another provider", description: "Through AI Gateway", gateway: [] },
 ];
 
@@ -85,7 +86,7 @@ const ownId = (vendor: Vendor, id: string) => {
 /** Known price of a model, to fill the price boxes. A dated id counts as its model. Null = unknown. */
 export function knownPrice(maker: Maker, route: Route, id: string): Price | null {
   // A ChatGPT plan is a monthly price: its use costs nothing extra.
-  if (maker === "cloudflare" || maker === "other" || route === "chatgpt_plan") return null;
+  if (maker === "cloudflare" || maker === "other" || maker === "own" || route === "chatgpt_plan") return null;
   const list = makerInfo(maker).gateway;
   if (route !== "direct_byok") return list.find((m) => m.id === id)?.price ?? null;
   if (maker === "deepseek") return DEEPSEEK[id] ?? null;
@@ -98,6 +99,7 @@ export function describeProfile(p: Pick<ModelProfileView, "provider" | "vendor" 
   if (p.provider === "workers_ai") return { maker: "cloudflare", route: "direct_byok" };
   if (p.provider === "direct_byok") return { maker: p.vendor ?? "anthropic", route: "direct_byok" };
   if (p.provider === "chatgpt_plan") return { maker: "openai", route: "chatgpt_plan" };
+  if (p.provider === "own_server") return { maker: "own", route: "own_server" };
   const prefix = p.model.split("/")[0];
   const known = MAKERS.find((m) => m.value === prefix && m.gateway.length);
   return { maker: known?.value ?? "other", route: p.provider };
@@ -108,10 +110,24 @@ export function providerLabel(provider: string, vendor: Vendor | null | undefine
   if (provider === "workers_ai") return "Cloudflare Workers AI";
   if (provider === "direct_byok") return `${makerInfo(vendor ?? "anthropic").label} (your key)`;
   if (provider === "chatgpt_plan") return "OpenAI (your ChatGPT plan)";
+  if (provider === "own_server") return "Your own server";
   const { maker } = describeProfile({ provider: provider as Route, vendor: vendor ?? null, model });
   const who = maker === "other" ? "AI Gateway" : `${makerInfo(maker).label} through AI Gateway`;
   return provider === "gateway_byok" ? `${who} (your key)` : who;
 }
+
+/** Context sizes offered for an own server. More takes more graphics memory; the assistant itself takes about 12K. */
+export const CONTEXT_SIZES = [24_576, 32_768, 65_536, 131_072, 262_144];
+export const DEFAULT_CONTEXT = 32_768;
+/** The sizes a model can take, up to its own limit, and always the one already chosen. */
+export function contextSizes(most: number | undefined, chosen?: number | null): number[] {
+  const sizes = CONTEXT_SIZES.filter((n) => !most || n <= most);
+  if (most && most < CONTEXT_SIZES.at(-1)! && !sizes.includes(most)) sizes.push(most);
+  if (chosen && !sizes.includes(chosen)) sizes.push(chosen);
+  return sizes.sort((a, b) => a - b);
+}
+/** 32768 → "32K", as these sizes are named. */
+export const sizeLabel = (n: number) => `${Math.round(n / 1024)}K`;
 
 /** 1048576 → "1M", 200000 → "200K". */
 export const contextLabel = (tokens: number) => (tokens >= 1_000_000 ? `${Math.round(tokens / 1_000_000)}M` : `${Math.round(tokens / 1000)}K`);

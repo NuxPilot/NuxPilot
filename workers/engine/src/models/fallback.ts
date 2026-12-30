@@ -66,54 +66,50 @@ export function withFallback(primary: LanguageModel, backup: LanguageModel | nul
 
     async doStream(opts) {
       if (switched) return spare.doStream(opts);
-      let result: Awaited<ReturnType<LanguageModelV4["doStream"]>>;
       try {
-        result = await main.doStream(opts);
+        return await startedStream(main, opts);
       } catch (err) {
         switchOver(err, opts);
         return spare.doStream(opts);
       }
-      // Hold back the opening parts until the main model either answers or reports an error.
-      const reader = result.stream.getReader();
-      const held: LanguageModelV4StreamPart[] = [];
-      for (;;) {
-        let next: ReadableStreamReadResult<LanguageModelV4StreamPart>;
-        try {
-          next = await reader.read();
-        } catch (err) {
-          switchOver(err, opts);
-          return spare.doStream(opts);
-        }
-        if (next.done) break;
-        const part = next.value;
-        if (part.type === "error") {
-          void reader.cancel().catch(() => {});
-          switchOver(part.error, opts);
-          return spare.doStream(opts);
-        }
-        held.push(part);
-        if (OUTPUT.has(part.type)) break;
-      }
-      const stream = new ReadableStream<LanguageModelV4StreamPart>({
-        start(controller) {
-          for (const p of held) controller.enqueue(p);
-        },
-        async pull(controller) {
-          try {
-            const next = await reader.read();
-            if (next.done) controller.close();
-            else controller.enqueue(next.value);
-          } catch (err) {
-            controller.error(err);
-          }
-        },
-        cancel(reason) {
-          return reader.cancel(reason);
-        },
-      });
-      return { ...result, stream };
     },
   };
+}
+
+/** A reply's stream, once the model has begun to answer. A failure before that is thrown. */
+export async function startedStream(model: LanguageModelV4, opts: LanguageModelV4CallOptions): Promise<Awaited<ReturnType<LanguageModelV4["doStream"]>>> {
+  const result = await model.doStream(opts);
+  // Hold back the opening parts until the model either answers or reports an error.
+  const reader = result.stream.getReader();
+  const held: LanguageModelV4StreamPart[] = [];
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    if (next.value.type === "error") {
+      void reader.cancel().catch(() => {});
+      throw next.value.error;
+    }
+    held.push(next.value);
+    if (OUTPUT.has(next.value.type)) break;
+  }
+  const stream = new ReadableStream<LanguageModelV4StreamPart>({
+    start(controller) {
+      for (const p of held) controller.enqueue(p);
+    },
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  return { ...result, stream };
 }
 
 /** A short, plain reason for the owner: "rate limited (429)", "the key was refused (401)". */
