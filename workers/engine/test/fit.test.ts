@@ -7,7 +7,8 @@ const text = (role: "user" | "assistant", t: string) => ({ role, content: [{ typ
 const words = (label: string, chars: number) => `${label} ${"word ".repeat(chars / 5)}`;
 
 /** A model that notes what it is asked, and answers a summary when asked for one. */
-function recorder(fail: { tooLongOnce?: boolean; noSummary?: boolean } = {}) {
+let models = 0;
+function recorder(fail: { tooLongOnce?: boolean; noSummary?: boolean; reports?: number } = {}) {
   const asked: LanguageModelV4Prompt[] = [];
   const summaries: string[] = [];
   const answer = (o: LanguageModelV4CallOptions) => {
@@ -21,10 +22,11 @@ function recorder(fail: { tooLongOnce?: boolean; noSummary?: boolean } = {}) {
     if (fail.tooLongOnce && asked.length === 1) throw new Error("the request exceeds the available context size, try increasing it");
     return "answer";
   };
-  const usage = { inputTokens: { total: 5, noCache: 5, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 2, text: 2, reasoning: 0 } };
+  const total = fail.reports;
+  const usage = { inputTokens: { total, noCache: total, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 2, text: 2, reasoning: 0 } };
   const finishReason = { unified: "stop" as const, raw: "stop" };
   const model: LanguageModelV4 = {
-    specificationVersion: "v4", provider: "test", modelId: "test", supportedUrls: {},
+    specificationVersion: "v4", provider: "test", modelId: `test-${models++}`, supportedUrls: {},
     doGenerate: async (o) => ({ content: [{ type: "text", text: answer(o) }], finishReason, usage, warnings: [] }),
     doStream: async (o) => {
       const t = answer(o);
@@ -113,6 +115,19 @@ describe("a conversation and the model's context", () => {
     const one = await generateText({ model: fitted(r.model, { context: async () => 16_000, store: memory() }), messages: [...history(4), text("user", "x")], maxRetries: 0 });
     expect(one.text).toBe("answer");
     expect(sizeOf(r.asked[1]!)).toBeLessThan(sizeOf(r.asked[0]!));
+  });
+
+  it("is summarised later once the model counts fewer tokens than we do", async () => {
+    // About 21K by our count, for a model with room for 16K, that then turns out to count half.
+    const messages = [...history(4, 6_000), text("user", "x")];
+    const r = recorder({ reports: 2_000 });
+    const model = fitted(r.model, { context: async () => 16_000, store: memory() });
+    await generateText({ model, messages: [text("user", words("first", 12_800))] });
+    await generateText({ model, messages });
+    expect(r.summaries).toHaveLength(0);
+    const cautious = recorder();
+    await generateText({ model: fitted(cautious.model, { context: async () => 16_000, store: memory() }), messages });
+    expect(cautious.summaries).toHaveLength(1);
   });
 
   it("is still answered when no summary can be made", async () => {

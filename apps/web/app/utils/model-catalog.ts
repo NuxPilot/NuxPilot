@@ -116,7 +116,7 @@ export function providerLabel(provider: string, vendor: Vendor | null | undefine
   return provider === "gateway_byok" ? `${who} (your key)` : who;
 }
 
-/** Context sizes offered for an own server. More takes more graphics memory; the assistant itself takes about 12K. */
+/** Context sizes offered for an own server. More takes more graphics memory; the assistant itself takes 7K to 12K. */
 export const CONTEXT_SIZES = [24_576, 32_768, 65_536, 131_072, 262_144];
 export const DEFAULT_CONTEXT = 32_768;
 /** The sizes a model can take, up to its own limit, and always the one already chosen. */

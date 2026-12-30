@@ -152,14 +152,14 @@ export function parseOpenAi(body: unknown): ServerModel[] {
     }));
 }
 
-/** The assistant's instructions and tools take about 12K tokens before anyone says a word (measured 2026-12-30). */
+/** The assistant's instructions and tools take 7K (Gemma 4, measured) to 12K tokens before anyone says a word. */
 const LEAST_CONTEXT = 16_384;
 
 /** Why this model can't do this job, or null. Everything but describing pictures needs tools. */
 export function unfitFor(role: string, m: ServerModel): string | null {
   if (role === "vision") return m.images === false ? "It can't see pictures." : null;
   if (m.tools === false) return "It can't use tools, which the assistant needs for memory, files, tasks and search.";
-  if (m.context && m.context < LEAST_CONTEXT) return `It takes in only ${Math.round(m.context / 1024)}K tokens at once. The assistant's instructions and tools need most of that.`;
+  if (m.context && m.context < LEAST_CONTEXT) return `It takes in only ${Math.round(m.context / 1024)}K tokens at once. The assistant's instructions and tools need about half of that or more.`;
   return null;
 }
 

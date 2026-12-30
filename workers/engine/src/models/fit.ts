@@ -1,4 +1,4 @@
-import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Message, LanguageModelV4Prompt, LanguageModelV4ToolResultOutput } from "@ai-sdk/provider";
+import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Message, LanguageModelV4Prompt, LanguageModelV4StreamPart, LanguageModelV4ToolResultOutput } from "@ai-sdk/provider";
 import { type LanguageModel, wrapLanguageModel } from "ai";
 import { STEP_NOTE } from "../agents/message-text";
 import { isSdkReminder } from "../safety";
@@ -28,17 +28,28 @@ export interface SummaryStore {
 /** Characters per token, on the low side: code, JSON and many languages take more tokens than English. */
 const CHARS = 3.2;
 const IMAGE_TOKENS = 1_000;
+/**
+ * Real tokens for each one we estimated, by model, from what the model last reported. The estimate
+ * is cautious: Gemma counted 7K for a first message we put at 12K. Never trusted beyond these
+ * limits, since tools and instructions, most of a short chat, count lower than ordinary text.
+ */
+const ratios = new Map<string, number>();
+const learn = (id: string, o: LanguageModelV4CallOptions, real: number | undefined) => {
+  if (real) ratios.set(id, Math.min(1.3, Math.max(0.7, real / (tokensOf(o.prompt) + toolTokens(o)))));
+};
 const CUT_NOTE = "\n[Shortened to fit this model's context.]";
 
 export function fitted(model: LanguageModel, opts: FitOptions): LanguageModel {
   if (typeof model === "string") return model;
   const inner = wrapLanguageModel({ model: model as never, middleware: [] }) as LanguageModelV4;
+  const id = `${inner.provider} ${inner.modelId}`;
   const send = async <T>(o: LanguageModelV4CallOptions, call: (o: LanguageModelV4CallOptions) => PromiseLike<T>): Promise<T> => {
     const context = await opts.context();
     if (!context) return call(o);
     const attempt = async (size: number) => call({ ...o, prompt: await fit(o, size, inner, opts) });
+    const ratio = ratios.get(id) ?? 1;
     try {
-      return await attempt(context);
+      return await attempt(Math.floor(context / ratio));
     } catch (err) {
       if (o.abortSignal?.aborted || !isTooLong(err)) throw err;
       // Our count is an estimate: once more, with room to spare.
@@ -52,8 +63,23 @@ export function fitted(model: LanguageModel, opts: FitOptions): LanguageModel {
     get supportedUrls() {
       return inner.supportedUrls;
     },
-    doGenerate: (o) => send(o, (p) => inner.doGenerate(p)),
-    doStream: (o) => send(o, (p) => startedStream(inner, p)),
+    doGenerate: (o) =>
+      send(o, async (p) => {
+        const r = await inner.doGenerate(p);
+        learn(id, p, r.usage.inputTokens.total);
+        return r;
+      }),
+    doStream: (o) =>
+      send(o, async (p) => {
+        const r = await startedStream(inner, p);
+        const watch = new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+          transform(part, out) {
+            if (part.type === "finish") learn(id, p, part.usage.inputTokens.total);
+            out.enqueue(part);
+          },
+        });
+        return { ...r, stream: r.stream.pipeThrough(watch) };
+      }),
   };
 }
 
@@ -84,6 +110,7 @@ function messageTokens(m: LanguageModelV4Message): number {
   }
   return n;
 }
+const toolTokens = (o: LanguageModelV4CallOptions) => (o.tools ? JSON.stringify(o.tools).length / CHARS : 0);
 const tokensOf = (ms: readonly LanguageModelV4Message[]) => ms.reduce((n, m) => n + messageTokens(m), 0);
 
 // ---- Fitting -----------------------------------------------------------------------------------
@@ -106,7 +133,7 @@ export function turnsOf(messages: readonly LanguageModelV4Message[]): Turn[] {
 export async function fit(o: LanguageModelV4CallOptions, context: number, model: LanguageModelV4, opts: Pick<FitOptions, "store" | "onUsage">): Promise<LanguageModelV4Prompt> {
   const system = o.prompt.filter((m) => m.role === "system");
   const turns = turnsOf(o.prompt.filter((m) => m.role !== "system"));
-  const fixed = tokensOf(system) + (o.tools ? JSON.stringify(o.tools).length / CHARS : 0);
+  const fixed = tokensOf(system) + toolTokens(o);
   const reserve = Math.min(o.maxOutputTokens ?? 8_192, context / 4);
   const room = context - reserve - fixed;
   if (fixed > context) {

@@ -79,7 +79,7 @@ Pilot can use a model that runs on your own computer with **LM Studio**, **Ollam
 
 The test asks the model to use a tool. **It answers, but didn't use a tool** means the model says it can, but didn't. Try the test again, and if it keeps happening, choose another model.
 
-**Context size** is how much of a chat the model takes in at once. Pilot's own instructions and tools take about 12K tokens of it, so 32K is a good start. A larger size needs more graphics memory. You don't have to set it in LM Studio or Ollama: NuxPilot asks for it. In LM Studio it loads the model again when it's loaded with less.
+**Context size** is how much of a chat the model takes in at once. Pilot's own instructions and tools take 7K to 12K tokens of it, depending on the model, so 32K is a good start. A larger size needs more graphics memory. You don't have to set it in LM Studio or Ollama: NuxPilot asks for it. In LM Studio it loads the model again when it's loaded with less.
 
 Good to know:
 - **Long chats are summarised.** When a chat no longer fits, the model gets a summary of the older part. You still see the whole chat, but Pilot may forget details from its beginning.
