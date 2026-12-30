@@ -8,6 +8,9 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 - Pilot can use a model on your own computer, with LM Studio, Ollama or another OpenAI-compatible server: Settings → Model → My own server. Best with Docker; on Cloudflare the server needs a public https address. See [Models](docs/user/04-models.md#use-a-model-on-your-own-computer).
 - A chat that grows too long for its model carries on with a summary of the older part, when NuxPilot knows how much the model takes in. For a model you already use, press **Save and test** once to turn this on.
 
+**Fixed**
+- When Pilot says it saved a file or a memory but didn't, it now tries once more, and otherwise a note under the reply tells you.
+
 ## 0.11.0 (2026-12-29)
 
 **New**
