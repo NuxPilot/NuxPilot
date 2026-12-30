@@ -100,6 +100,7 @@ describe("the owner's own model server", () => {
     });
     const chats = seen.filter((s) => s.body?.messages && s.body.tools);
     expect(chats).toHaveLength(1);
+    expect(seen.find((s) => String(s.body?.messages?.[0].content).startsWith("You shorten"))!.body.think).toBe(false);
     const { messages, tools, options } = chats[0]!.body;
     expect(options.num_ctx).toBe(32_768);
     expect(JSON.stringify(messages)).toContain("The owner likes teal.");
@@ -107,6 +108,33 @@ describe("the owner's own model server", () => {
     expect(size).toBeLessThan(32_768);
     // What Pilot takes before a word is said. The sizes offered in Settings and the guide rely on this.
     expect((messages[0].content.length + JSON.stringify(tools).length) / 3.2).toBeLessThan(14_000);
+  });
+
+  it("finds what a summary left out in the chat itself", async () => {
+    const asked: string[] = [];
+    ollama((b) => {
+      if (String(b.messages[0].content).startsWith("You shorten")) return says("The owner sent notes.");
+      const last = b.messages.at(-1);
+      if (last.role === "tool") return asked.push(last.content), says("BLUE HERON");
+      return [{ message: { content: "", tool_calls: [{ function: { name: "search_chats", arguments: { query: "harbour code word" } } }] } }, { done: true, done_reason: "stop" }];
+    });
+    const engine = await owner("own-6");
+    await engine.connectOwnServer("own-6", { url: URL_ });
+    await useModel("own-6", 32_768);
+    await runInDurableObject(await getAgentByName(testEnv.Hub, "own-6"), async (hub: Hub) => {
+      const { id } = await hub.createChat();
+      const chat = await hub.subAgent(Chat, id);
+      const filler = "Nobody minded much. ".repeat(400);
+      const events = { onStart: async () => {}, onEvent: async () => {}, onDone: async () => {}, onError: async () => {} } as never;
+      const add = (from: number, n: number) => chat.addMessages(Array.from({ length: n }, (_, i) => ({ id: `m${from + i}`, role: i % 2 ? "assistant" : "user", parts: [{ type: "text", text: `${from + i}: ${filler}${from + i ? "" : "The harbour project's code word is BLUE HERON. "}${filler.slice(0, 2_000)}` }] })) as never);
+      await add(0, 2);
+      // Everything fits: the model has the words itself, so this chat isn't searched.
+      await chat.chat("What is the code word?", events);
+      expect(asked[0]).toContain("No past conversations mention");
+      await add(10, 24);
+      await chat.chat("What is the code word?", events);
+      expect(asked[1]).toContain("BLUE HERON");
+    });
   });
 
   it("saves the file it said it saved", async () => {

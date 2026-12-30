@@ -172,6 +172,22 @@ describe("answers", () => {
     expect(s.calls.at(-1)).toMatchObject({ path: "/v1/chat/completions", auth: "Bearer sk", body: { model: "g:2" } });
   });
 
+  it("from LM Studio, without thinking for a title or a summary, or the usual way when that fails", async () => {
+    const models = { "GET /api/v1/models": () => ({ models: [lmModel({ loaded_instances: [{ id: "g:2", config: { context_length: 40_000 } }], capabilities: { reasoning: { allowed_options: ["off", "on"], default: "on" } } })] }) };
+    const usual = { "POST /v1/chat/completions": () => ({ id: "1", object: "chat.completion", created: 1, model: "g:2", choices: [{ index: 0, message: { role: "assistant", content: "Usual" }, finish_reason: "stop" }] }) };
+    const s = pretend({ ...models, ...usual, "POST /api/v1/chat": () => ({ output: [{ type: "message", content: "Boats" }], stats: { input_tokens: 9, total_output_tokens: 2 } }) });
+    const title = await generateText({ model: ownServerModel(LM, "google/gemma-4", 32_768, "title", s.doFetch), instructions: "Name it", prompt: "Hi" });
+    expect([title.text, title.usage.inputTokens, title.usage.outputTokens]).toEqual(["Boats", 9, 2]);
+    expect(s.calls.at(-1)!.body).toMatchObject({ model: "g:2", input: "Hi", system_prompt: "Name it", reasoning: "off", store: false });
+    const chat = ownServerModel(LM, "google/gemma-4", 32_768, "chat", s.doFetch);
+    expect((await generateText({ model: chat, prompt: "Hi", reasoning: "none" })).text).toBe("Boats");
+    expect((await generateText({ model: chat, prompt: "Hi" })).text).toBe("Usual");
+    forgetReady();
+    const old = pretend({ ...models, ...usual, "POST /api/v1/chat": () => Response.json({ error: { message: "no such setting" } }, { status: 400 }) });
+    expect((await generateText({ model: ownServerModel(LM, "google/gemma-4", 32_768, "title", old.doFetch), prompt: "Hi" })).text).toBe("Usual");
+    expect(old.calls.at(-1)!.body).not.toHaveProperty("reasoning_effort");
+  });
+
   it("report what Ollama says went wrong, also halfway", async () => {
     const version = { "GET /api/version": () => ({ version: "1" }) };
     const refused = pretend({ ...version, "POST /api/chat": () => Response.json({ error: '"old" does not support tools' }, { status: 400 }) });

@@ -1,5 +1,5 @@
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Prompt } from "@ai-sdk/provider";
-import { generateText, streamText } from "ai";
+import { generateText, jsonSchema, streamText, tool } from "ai";
 import { describe, expect, it } from "vitest";
 import { fitted, isTooLong, type SavedSummary, turnsOf } from "../src/models/fit";
 
@@ -64,25 +64,39 @@ describe("a conversation and the model's context", () => {
     const past = history(8);
     const one = streamText({ model, system: "Be kind.", messages: [...past, text("user", "the newest question")] });
     expect(await one.text).toBe("answer");
-    expect(r.summaries).toHaveLength(1);
+    const calls = r.summaries.length;
+    expect(calls).toBeGreaterThan(0);
     expect(r.summaries[0]).toContain("question 0");
     const sent = r.asked[0]!;
     expect(sizeOf(sent)).toBeLessThan(16_000 * 0.75);
     expect(sent[0]).toMatchObject({ role: "system", content: "Be kind." });
-    expect(JSON.stringify(sent[1])).toContain("SUMMARY 1");
+    expect(JSON.stringify(sent[1])).toContain(`SUMMARY ${calls}`);
     expect(sent[1]!.role).toBe("user");
     expect(JSON.stringify(sent.at(-1))).toContain("the newest question");
     // Two user messages in a row break many local models.
     expect(sent.every((m, i) => i === 0 || m.role !== "user" || sent[i - 1]!.role !== "user")).toBe(true);
 
     await generateText({ model, messages: [...past, text("user", "the newest question"), text("assistant", "answer"), text("user", "and then?")] });
-    expect(r.summaries).toHaveLength(1);
-    expect(JSON.stringify(r.asked[1])).toContain("SUMMARY 1");
+    expect(r.summaries).toHaveLength(calls);
+    expect(JSON.stringify(r.asked[1])).toContain(`SUMMARY ${calls}`);
 
     // Much later: the old summary goes into the new one.
     await generateText({ model, messages: [...past, ...history(8).map((m) => ({ ...m })), text("user", "last")] });
+    expect(r.summaries.length).toBeGreaterThan(calls);
+    expect(r.summaries[calls]).toContain(`SUMMARY ${calls}`);
+  });
+
+  it("is summarised from every word the owner wrote, and says where the rest can be found", async () => {
+    const r = recorder();
+    const long = (i: number, fact = "") => text("user", `${words(`part ${i}`, 8_000)}${fact}${words("", 8_000)}`);
+    const messages = [long(1, "The code word is BLUE HERON."), text("assistant", "ok"), long(2), text("assistant", "ok"), long(3), text("assistant", "ok"), long(4), text("assistant", "ok"), text("user", "What is the code word?")];
+    const search_chats = tool({ inputSchema: jsonSchema({ type: "object", properties: {} }) });
+    await generateText({ model: fitted(r.model, { context: async () => 16_000, store: memory() }), messages, tools: { search_chats } });
+    expect(r.summaries.join()).toContain("BLUE HERON");
+    // One part at a time, each well within the context.
     expect(r.summaries.length).toBeGreaterThan(1);
-    expect(r.summaries[1]).toContain("SUMMARY 1");
+    for (const s of r.summaries) expect(s.length / 3.2).toBeLessThan(16_000 * 0.7);
+    expect(JSON.stringify(r.asked[0])).toContain("look for it with search_chats");
   });
 
   it("isn't mixed up with another branch of the chat", async () => {
@@ -90,10 +104,11 @@ describe("a conversation and the model's context", () => {
     const store = memory();
     const model = fitted(r.model, { context: async () => 16_000, store });
     await generateText({ model, messages: [...history(8), text("user", "x")] });
+    const calls = r.summaries.length;
     const edited = [text("user", words("something else", 4_000)), ...history(8).slice(1)];
     await generateText({ model, messages: [...edited, text("user", "x")] });
-    expect(r.summaries[1]).toContain("something else");
-    expect(r.summaries[1]).not.toContain("SUMMARY 1");
+    expect(r.summaries[calls]).toContain("something else");
+    expect(r.summaries[calls]).not.toContain("SUMMARY");
   });
 
   it("within one long turn, has its older tool results cut", async () => {
@@ -127,7 +142,7 @@ describe("a conversation and the model's context", () => {
     expect(r.summaries).toHaveLength(0);
     const cautious = recorder();
     await generateText({ model: fitted(cautious.model, { context: async () => 16_000, store: memory() }), messages });
-    expect(cautious.summaries).toHaveLength(1);
+    expect(cautious.summaries.length).toBeGreaterThan(0);
   });
 
   it("is still answered when no summary can be made", async () => {

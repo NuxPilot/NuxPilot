@@ -14,6 +14,8 @@ import type { HubStub } from "./parent-hub";
 export interface ChatToolContext {
   hub: () => Promise<HubStub>;
   chatId: string;
+  /** The older part of this chat no longer fits the model, which sees a summary of it (models/fit.ts). */
+  summarised: () => Promise<boolean>;
   loader: Env["LOADER"];
   /** The current turn came from a messaging app, not the web app. */
   onMessenger: () => boolean;
@@ -44,7 +46,7 @@ export function workspaceTools(ctx: ChatToolContext): ToolSet {
     }),
     search_chats: tool({
       description:
-        "Search the owner's past conversations with you (all chats, the main chat included, but not this one), by words and by meaning. " +
+        "Search the owner's past conversations with you (all chats, the main chat included; this one too once its earlier part has been summarised), by words and by meaning. " +
         "Use it when the owner refers to something discussed before that isn't in this chat or your memory, e.g. " +
         "\"what did we decide about the boiler\" or \"the recipe from last week\". Returns matching messages with the chat's " +
         "title, an approximate date and a snippet; read more of a chat with read_chat.",
@@ -53,7 +55,7 @@ export function workspaceTools(ctx: ChatToolContext): ToolSet {
         limit: z.number().int().min(1).max(20).optional().describe("Maximum matches (default 8)"),
       }),
       execute: async ({ query, limit }) => {
-        const hits = await (await ctx.hub()).searchChats(query, limit ?? 8, ctx.chatId);
+        const hits = await (await ctx.hub()).searchChats(query, limit ?? 8, ctx.chatId, await ctx.summarised());
         if (!hits.length) return `No past conversations mention "${query}". Try other words, or ask the owner.`;
         return hits
           .map((h, i) =>

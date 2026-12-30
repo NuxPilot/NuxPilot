@@ -418,9 +418,9 @@ export class Hub extends Think<Env, HubState> implements McpHost {
     }
   }
 
-  /** RPC for a chat's search_chats tool. The asking chat is left out: it has its own history. */
-  async searchChats(query: string, limit = 8, fromChat?: string): Promise<(ChatHit & { day: string })[]> {
-    const hits = await this.chatIndex.search(String(query ?? "").slice(0, 500), Math.min(Math.max(1, limit), 20), { skipChat: fromChat });
+  /** RPC for a chat's search_chats tool. The asking chat is left out, unless the model sees only a summary of it. */
+  async searchChats(query: string, limit = 8, fromChat?: string, summarised = false): Promise<(ChatHit & { day: string })[]> {
+    const hits = await this.chatIndex.search(String(query ?? "").slice(0, 500), Math.min(Math.max(1, limit), 20), summarised ? { ownChat: fromChat } : { skipChat: fromChat });
     const tz = await this.ownerTimezone();
     return hits.map((h) => ({ ...h, day: dayLabel(h.at, tz) }));
   }

@@ -335,6 +335,7 @@ export class Chat extends Think<Env> {
     const ctx: ChatToolContext = {
       hub: () => parentHub(this),
       chatId: this.name,
+      summarised: async () => Boolean(await this.ctx.storage.get(SUMMARY_KEY)),
       loader: this.env.LOADER,
       onMessenger: () => this.#turnOnMessenger,
       telegramThread: () => this.#telegramThread(),

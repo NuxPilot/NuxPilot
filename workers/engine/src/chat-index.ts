@@ -40,6 +40,8 @@ export const MAX_INDEXED_CHARS = 20_000;
 const SYNC_BATCH = 40;
 /** Hits shown per chat, so one long chat doesn't fill the results. */
 const PER_CHAT = 2;
+/** For the chat that asks: its short messages repeat the question, and rank above a long one with the answer. */
+const OWN_CHAT = 6;
 
 export class ChatIndex {
   #syncing?: Promise<number>;
@@ -122,7 +124,7 @@ export class ChatIndex {
   }
 
   /** Matches by words (full text) and by meaning (vectors), merged into one ranking. */
-  async search(query: string, limit = 8, opts: { skipChat?: string } = {}): Promise<ChatHit[]> {
+  async search(query: string, limit = 8, opts: { skipChat?: string; ownChat?: string } = {}): Promise<ChatHit[]> {
     await this.sync();
     const skip = opts.skipChat ?? "";
     const match = toFtsQuery(query);
@@ -153,7 +155,7 @@ export class ChatIndex {
     for (const id of ranked) {
       const r = rowOf.get(id)!;
       const n = perChat.get(r.chat_id) ?? 0;
-      if (n >= PER_CHAT) continue;
+      if (n >= (r.chat_id === opts.ownChat ? OWN_CHAT : PER_CHAT)) continue;
       perChat.set(r.chat_id, n + 1);
       hits.push({
         chatId: r.chat_id,
