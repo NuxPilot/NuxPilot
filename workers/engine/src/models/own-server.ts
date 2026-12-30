@@ -180,12 +180,14 @@ const granted = new Map<string, number>();
 /**
  * Checks that the server is on, so a computer that is asleep hands over to the backup within
  * seconds, and that the model is loaded with enough context. Remembered for a minute.
+ * `exact`: the owner just chose this size, so a copy loaded with more is loaded again too, which
+ * frees graphics memory. Otherwise it stays, as another job or app may need it, and we use less of it.
  */
-export function ready(server: OwnServer, model: string, wanted: number, doFetch: typeof fetch): Promise<Ready> {
+export function ready(server: OwnServer, model: string, wanted: number, doFetch: typeof fetch, exact = false): Promise<Ready> {
   const key = [server.url, server.kind, model, wanted].join(" ");
   const known = readyNow.get(key);
   if (known && Date.now() - known.at < READY_MS) return known.value;
-  const value = makeReady(server, model, wanted, doFetch);
+  const value = makeReady(server, model, wanted, doFetch, exact);
   readyNow.set(key, { at: Date.now(), value });
   value.catch(() => readyNow.delete(key));
   return value;
@@ -197,7 +199,7 @@ export const forgetReady = () => {
   granted.clear();
 };
 
-async function makeReady(server: OwnServer, model: string, wanted: number, doFetch: typeof fetch): Promise<Ready> {
+async function makeReady(server: OwnServer, model: string, wanted: number, doFetch: typeof fetch, exact: boolean): Promise<Ready> {
   if (server.kind !== "lmstudio") {
     // Ollama is told the size with each request.
     await ask(server, server.kind === "ollama" ? "/api/version" : "/v1/models", doFetch);
@@ -208,9 +210,9 @@ async function makeReady(server: OwnServer, model: string, wanted: number, doFet
   const want = Math.min(wanted, num(found.max_context_length) ?? wanted);
   const place = `${server.url} ${model}`;
   const loaded = rows(found.loaded_instances).map((i) => ({ id: String(i.id), context: num(field(i.config, "context_length")) ?? 0 }));
-  const enough = loaded.find((i) => i.context >= Math.min(want, granted.get(place) ?? want));
-  if (enough) return enough;
-  // Loaded with less, usually LM Studio's own 4,096: a second copy might not fit beside it.
+  const enough = loaded.find((i) => (exact ? i.context === want : i.context >= Math.min(want, granted.get(place) ?? want)));
+  if (enough) return { id: enough.id, context: Math.min(enough.context, want) };
+  // Usually loaded with LM Studio's own 4,096. A second copy might not fit beside it.
   for (const i of loaded) await ask(server, "/api/v1/models/unload", doFetch, { body: { instance_id: i.id }, timeoutMs: 60_000 });
   const r = await ask(server, "/api/v1/models/load", doFetch, { body: { model, context_length: want, echo_load_config: true }, timeoutMs: 5 * 60_000 });
   if (r.status >= 400) throw new Error(`LM Studio couldn't load ${model}: ${errorIn(r.body) ?? `error ${r.status}`}`);

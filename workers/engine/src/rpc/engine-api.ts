@@ -344,7 +344,7 @@ export class EngineApi extends WorkerEntrypoint<Env> {
     let started = Date.now();
     try {
       const server = await this.#server(userId);
-      const { context } = await ready(server, profile.model, profile.contextTokens ?? DEFAULT_CONTEXT, doFetch);
+      const { context } = await ready(server, profile.model, profile.contextTokens ?? DEFAULT_CONTEXT, doFetch, true);
       // Loading the model can take a minute, and says nothing about how fast it answers.
       started = Date.now();
       const r = await generateText({

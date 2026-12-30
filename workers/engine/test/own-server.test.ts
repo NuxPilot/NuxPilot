@@ -87,7 +87,7 @@ describe("LM Studio's context size", () => {
     expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/v1/models", "POST /api/v1/models/load"]);
   });
 
-  it("loads it again when it runs with less, but uses a larger one as it is", async () => {
+  it("loads it again when it runs with less, but keeps a larger one and uses only what the owner chose", async () => {
     const loaded = (n: number) => pretend({
       "GET /api/v1/models": () => ({ models: [lmModel({ loaded_instances: [{ id: "g:1", config: { context_length: n } }] })] }),
       "POST /api/v1/models/unload": () => ({ instance_id: "g:1" }),
@@ -98,8 +98,11 @@ describe("LM Studio's context size", () => {
     expect(small.calls.map((c) => c.body)).toEqual([null, { instance_id: "g:1" }, { model: "google/gemma-4", context_length: 32_768, echo_load_config: true }]);
     forgetReady();
     const large = loaded(65_536);
-    expect(await ready(LM, "google/gemma-4", 32_768, large.doFetch)).toEqual({ id: "g:1", context: 65_536 });
+    expect(await ready(LM, "google/gemma-4", 32_768, large.doFetch)).toEqual({ id: "g:1", context: 32_768 });
     expect(large.calls).toHaveLength(1);
+    // Save and test: the owner just chose the size.
+    forgetReady();
+    expect(await ready(LM, "google/gemma-4", 32_768, large.doFetch, true)).toEqual({ id: "g:2", context: 32_768 });
   });
 
   it("works with what it got when there was memory for less, and says why loading failed", async () => {

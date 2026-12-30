@@ -26,6 +26,7 @@ import { clip, errorText, looksLikeCorrection, type SignalInput, SKILL_TOOLS } f
 import { buildMcpTools, type McpToolDescriptor, mcpToolKey, type ParkCall } from "../mcp";
 import { D1BlockProvider, d1ReadOnly } from "../memory";
 import { alreadyDenied, DENIED_REASON, explainDenials } from "../denials";
+import { keepingItsWord } from "../models/claims";
 import { isFakeModel } from "../models/fake";
 import { failureReason, withFallback } from "../models/fallback";
 import { fitted, type SavedSummary } from "../models/fit";
@@ -76,7 +77,7 @@ const SYSTEM_PROMPT = `You are a capable personal assistant working for one pers
 - A message that starts with /name, where name is one of your skills, asks for that skill: activate it with activate_skill first, then follow it for the rest of the message.
 - Use run_code for arithmetic, dates, counting and reshaping data (CSV, JSON, text) instead of working it out in your head; it can also read and write workspace files and call web_fetch in one go.
 - Say a folder is empty, or what is in it, only when a tool has just told you so.
-- Files you write live in /workspace, shared across all of the owner's chats.
+- Files you write live in /workspace, shared across all of the owner's chats. A file exists only once a tool has saved it: call write first, then say where it is.
 - Use the browser tool only when web_fetch is not enough: pages that need JavaScript, clicking or typing, screenshots, or a site the owner is signed in to. Your tab stays open between turns.
 - In the browser, never submit a form, buy, book, post, send a message or change an account setting unless the owner asked for exactly that in this chat. Never type passwords, card numbers or one-time codes: if a site needs signing in, ask the owner to do it themselves from the Browser section in Settings, then carry on.
 - If a page in the browser answers 403 with the header cf-mitigated: guardrails, the owner has limited which sites the browser may open. Don't try another way round: tell them which site was blocked and that they can allow it in Settings → Browser.`;
@@ -378,9 +379,12 @@ export class Chat extends Think<Env> {
     const mainProfile = profile ?? defaultProfile(this.env);
     this.#turnProfile = mainProfile;
     const model = paced(
-      this.#modelWithBackup(mainProfile, backup, this.modelAgent, () => {
-        if (backup) this.#turnProfile = backup;
-      }),
+      keepingItsWord(
+        this.#modelWithBackup(mainProfile, backup, this.modelAgent, () => {
+          if (backup) this.#turnProfile = backup;
+        }),
+        { exists: async (path) => Boolean(await this.workspace.fs.stat(path).catch(() => null)) },
+      ),
     );
     // A messenger turn (Telegram, email, ...): that platform's formatting rules, and no tools that
     // wait for an approval the platform cannot show. Sub-agents have no channel registry of their

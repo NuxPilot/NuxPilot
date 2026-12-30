@@ -109,6 +109,30 @@ describe("the owner's own model server", () => {
     expect((messages[0].content.length + JSON.stringify(tools).length) / 3.2).toBeLessThan(14_000);
   });
 
+  it("saves the file it said it saved", async () => {
+    const path = "/workspace/packing.md";
+    const seen = ollama((b) => {
+      const last = String(b.messages.at(-1).content);
+      if (b.messages.at(-1).role === "tool") return says("It's saved now.");
+      if (last.includes("there is no such file")) return [{ message: { content: "", tool_calls: [{ function: { name: "write", arguments: { path, content: "Towel" } } }] } }, { done: true, done_reason: "stop" }];
+      return says(`I've saved your list at \`${path}\`.`);
+    });
+    const engine = await owner("own-5");
+    await engine.connectOwnServer("own-5", { url: URL_ });
+    await useModel("own-5", 32_768);
+    await runInDurableObject(await getAgentByName(testEnv.Hub, "own-5"), async (hub: Hub) => {
+      const chat = await hub.subAgent(Chat, "list");
+      const errors: string[] = [];
+      await chat.chat("Save me a packing list", { onStart: async () => {}, onEvent: async () => {}, onDone: async () => {}, onError: async (e: string) => void errors.push(e) } as never);
+      expect(errors).toEqual([]);
+      const reply = ((await chat.getMessages()) as unknown as UIMessage[]).at(-1)!;
+      expect(partsText(reply)).toBe(`I've saved your list at \`${path}\`.It's saved now.`);
+      expect(reply.parts.some((p) => p.type === "tool-write" && p.state === "output-available")).toBe(true);
+      expect(await hub.workspace.fs.readFile(path, "utf8")).toBe("Towel");
+    });
+    expect(seen.filter((s) => s.body?.messages && s.body.tools)).toHaveLength(3);
+  });
+
   it("leaves the reply to the backup when the computer is off", async () => {
     ollama(() => says("From the backup"));
     const engine = await owner("own-4");
