@@ -82,7 +82,8 @@ The test asks the model to use a tool. **It answers, but didn't use a tool** mea
 **Context size** is how much of a chat the model takes in at once. Pilot's own instructions and tools take 7K to 12K tokens of it, depending on the model, so 32K is a good start. A larger size needs more graphics memory. You don't have to set it in LM Studio or Ollama: NuxPilot asks for it. In LM Studio it loads the model again when it's loaded with less, and **Save and test** loads it with exactly the size you chose.
 
 Good to know:
-- **Long chats are summarised.** When a chat no longer fits, the model gets a summary of the older part. You still see the whole chat, but Pilot may forget details from its beginning.
+- **Long chats are summarised.** When a chat no longer fits, the model gets a summary of the older part. You still see the whole chat, and Pilot can search it for details the summary left out, but it may still miss some.
+- **The first reply after a break is slower.** Ollama unloads a model after about 5 minutes without use, and loading it again takes several seconds.
 - **Add a Chat backup.** It answers when your computer is off. It gets the chat then, so leave it empty if nothing may go to another provider.
 - **For privacy**, also look at the other tabs. On Cloudflare, chats are stored there, and with **Background** empty, titles are written by Cloudflare's model. With Docker and no other model set, chats stay on your own hardware. Web search, connectors and messaging apps still use the internet.
 - **One server** serves all tabs. Each tab can use a different model, but loading them in turn takes time and memory.
