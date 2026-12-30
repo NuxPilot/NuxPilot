@@ -147,9 +147,12 @@ describe("a conversation and the model's context", () => {
 
   it("is still answered when no summary can be made", async () => {
     const r = recorder({ noSummary: true });
-    const one = await generateText({ model: fitted(r.model, { context: async () => 16_000, store: memory() }), messages: [...history(8), text("user", "x")] });
+    const store = memory();
+    const one = await generateText({ model: fitted(r.model, { context: async () => 16_000, store }), messages: [...history(8), text("user", "x")] });
     expect(one.text).toBe("answer");
     expect(JSON.stringify(r.asked[0])).toContain("earlier messages were left out");
+    // Not kept, so the next message tries again.
+    expect(store.now()).toBeUndefined();
   });
 
   it("gets a plain error when even the instructions don't fit", async () => {

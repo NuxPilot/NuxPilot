@@ -82,7 +82,7 @@ describe("what each model can do", () => {
 describe("LM Studio's context size", () => {
   it("loads a model that isn't loaded, with the size the owner chose, and remembers it", async () => {
     const s = pretend({ "GET /api/v1/models": () => ({ models: [lmModel()] }), "POST /api/v1/models/load": (b) => ({ instance_id: "google/gemma-4", load_config: { context_length: b.context_length } }) });
-    expect(await ready(LM, "google/gemma-4", 32_768, s.doFetch)).toEqual({ id: "google/gemma-4", context: 32_768 });
+    expect(await ready(LM, "google/gemma-4", 32_768, s.doFetch)).toEqual({ id: "google/gemma-4", context: 32_768, fresh: true });
     await ready(LM, "google/gemma-4", 32_768, s.doFetch);
     expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/v1/models", "POST /api/v1/models/load"]);
   });
@@ -94,7 +94,7 @@ describe("LM Studio's context size", () => {
       "POST /api/v1/models/load": (b) => ({ instance_id: "g:2", load_config: { context_length: b.context_length } }),
     });
     const small = loaded(4_096);
-    expect(await ready(LM, "google/gemma-4", 32_768, small.doFetch)).toEqual({ id: "g:2", context: 32_768 });
+    expect(await ready(LM, "google/gemma-4", 32_768, small.doFetch)).toEqual({ id: "g:2", context: 32_768, fresh: true });
     expect(small.calls.map((c) => c.body)).toEqual([null, { instance_id: "g:1" }, { model: "google/gemma-4", context_length: 32_768, echo_load_config: true }]);
     forgetReady();
     const large = loaded(65_536);
@@ -102,7 +102,7 @@ describe("LM Studio's context size", () => {
     expect(large.calls).toHaveLength(1);
     // Save and test: the owner just chose the size.
     forgetReady();
-    expect(await ready(LM, "google/gemma-4", 32_768, large.doFetch, true)).toEqual({ id: "g:2", context: 32_768 });
+    expect(await ready(LM, "google/gemma-4", 32_768, large.doFetch, true)).toEqual({ id: "g:2", context: 32_768, fresh: true });
   });
 
   it("works with what it got when there was memory for less, and says why loading failed", async () => {
@@ -186,6 +186,49 @@ describe("answers", () => {
     const old = pretend({ ...models, ...usual, "POST /api/v1/chat": () => Response.json({ error: { message: "no such setting" } }, { status: 400 }) });
     expect((await generateText({ model: ownServerModel(LM, "google/gemma-4", 32_768, "title", old.doFetch), prompt: "Hi" })).text).toBe("Usual");
     expect(old.calls.at(-1)!.body).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("from LM Studio, also when it dropped the model and loaded it with its own small context", async () => {
+    let size = 24_576;
+    let quiet = 0;
+    const tooSmall = { error: { message: "The request (14124 tokens) exceeds the available context size (8192 tokens)" } };
+    const s = pretend({
+      "GET /api/v1/models": () => ({ models: [lmModel({ loaded_instances: size ? [{ id: "g", config: { context_length: size } }] : [], capabilities: { reasoning: { allowed_options: ["off", "on"] } } })] }),
+      "POST /api/v1/models/unload": () => ((size = 0), {}),
+      "POST /api/v1/models/load": (b) => ((size = b.context_length), { instance_id: "g", load_config: { context_length: size } }),
+      // It falls over during the first long question, and comes back smaller.
+      "POST /api/v1/chat": () => (quiet++, (size = 8_192), { error: { message: "terminated" } }),
+      "POST /v1/chat/completions": (b) => {
+        if (size < 24_576) return b.stream ? new Response(`data: ${JSON.stringify(tooSmall)}\n\n`, { headers: { "content-type": "text/event-stream" } }) : Response.json({ error: tooSmall.error.message }, { status: 400 });
+        const message = { role: "assistant", content: "Fine" };
+        if (!b.stream) return { id: "1", object: "chat.completion", created: 1, model: "g", choices: [{ index: 0, message, finish_reason: "stop" }] };
+        return new Response(`data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", created: 1, model: "g", choices: [{ index: 0, delta: message, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+    const model = ownServerModel(LM, "google/gemma-4", 24_576, "chat", s.doFetch);
+    expect((await generateText({ model, prompt: "Shorten", reasoning: "none", maxRetries: 0 })).text).toBe("Fine");
+    expect(size).toBe(24_576);
+    await generateText({ model, prompt: "Shorten", reasoning: "none", maxRetries: 0 });
+    expect(quiet).toBe(1);
+
+    // Dropped between two messages: noticed from the error, for both kinds of answer.
+    size = 8_192;
+    expect(await streamText({ model, prompt: "Hi", maxRetries: 0 }).text).toBe("Fine");
+    size = 8_192;
+    expect((await generateText({ model, prompt: "Hi", maxRetries: 0 })).text).toBe("Fine");
+  });
+
+  it("report LM Studio's errors in words", async () => {
+    const models = { "GET /api/v1/models": () => ({ models: [lmModel({ loaded_instances: [{ id: "g", config: { context_length: 32_768 } }] })] }) };
+    const why = async (answer: () => Response) => {
+      forgetReady();
+      const model = ownServerModel(LM, "google/gemma-4", 32_768, "chat", pretend({ ...models, "POST /v1/chat/completions": answer }).doFetch);
+      let said: unknown;
+      await streamText({ model, prompt: "Hi", maxRetries: 0, onError: ({ error }) => void (said = error) }).consumeStream();
+      return String(said);
+    };
+    expect(await why(() => new Response(`data: ${JSON.stringify({ error: { message: "out of memory" } })}\n\n`, { headers: { "content-type": "text/event-stream" } }))).toBe("Error: out of memory");
+    expect(await why(() => Response.json({ error: "no such model" }, { status: 400 }))).toContain("no such model");
   });
 
   it("report what Ollama says went wrong, also halfway", async () => {

@@ -156,9 +156,11 @@ export async function fit(o: LanguageModelV4CallOptions, context: number, model:
     let used = tokensOf(turns[keep]!);
     while (keep > from && used + tokensOf(turns[keep - 1]!) <= room / 2) used += tokensOf(turns[--keep]!);
     if (keep > from) {
-      summary = await summarise(summary, turns.slice(from, keep), { context, limit: Math.max(1_200, Math.min(6_000, room * 0.15 * CHARS)), model, signal: o.abortSignal, onUsage: opts.onUsage });
+      const made = await summarise(summary, turns.slice(from, keep), { context, limit: Math.max(1_200, Math.min(6_000, room * 0.15 * CHARS)), model, signal: o.abortSignal, onUsage: opts.onUsage });
+      summary = made.text;
       from = keep;
-      await opts.store.put({ turns: keep, print: await printOf(turns.slice(0, keep)), text: summary });
+      // One that failed serves this reply only; the next message tries again.
+      if (made.whole) await opts.store.put({ turns: keep, print: await printOf(turns.slice(0, keep)), text: summary });
     }
   }
   const rest = shorten(turns.slice(from).flat(), room - summary.length / CHARS);
@@ -236,7 +238,7 @@ async function summarise(
   before: string,
   turns: Turn[],
   o: { context: number; limit: number; model: LanguageModelV4; signal?: AbortSignal; onUsage?: FitOptions["onUsage"] },
-): Promise<string> {
+): Promise<{ text: string; whole: boolean }> {
   const most = Math.max(4_000, Math.floor(o.context * 0.5 * CHARS));
   const chunks: string[] = [];
   // A message longer than one part is read in several.
@@ -261,11 +263,11 @@ async function summarise(
       if (!text) throw new Error("empty summary");
       summary = clip(text, o.limit);
     }
-    return summary;
+    return { text: summary, whole: true };
   } catch (err) {
     if (o.signal?.aborted) throw err;
     // The reply matters more than the summary.
     console.warn("[fit] could not summarise", String(err));
-    return `${summary}\n(Some earlier messages were left out.)`.trim();
+    return { text: `${summary}\n(Some earlier messages were left out.)`.trim(), whole: false };
   }
 }

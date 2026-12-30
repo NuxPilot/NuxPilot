@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4Prompt } from "@ai-sdk/provider";
+import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4Prompt, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { extractReasoningMiddleware, type LanguageModel, wrapLanguageModel } from "ai";
+import { startedStream } from "./fallback";
 import { ollamaModel } from "./ollama";
 import type { VendorModel } from "./vendor-models";
 
@@ -172,12 +173,16 @@ export interface Ready {
   context: number;
   /** LM Studio: this model can be told not to think. */
   quiet?: boolean;
+  /** LM Studio: it had to be loaded for this. */
+  fresh?: boolean;
 }
 
 const READY_MS = 60_000;
 const readyNow = new Map<string, { at: number; value: Promise<Ready> }>();
 /** What LM Studio really gave when asked for more: it loads with less when memory is short. */
 const granted = new Map<string, number>();
+/** Models that failed when told not to think: asked the usual way from then on. */
+const noisy = new Set<string>();
 
 /**
  * Checks that the server is on, so a computer that is asleep hands over to the backup within
@@ -199,6 +204,7 @@ export function ready(server: OwnServer, model: string, wanted: number, doFetch:
 export const forgetReady = () => {
   readyNow.clear();
   granted.clear();
+  noisy.clear();
 };
 
 async function makeReady(server: OwnServer, model: string, wanted: number, doFetch: typeof fetch, exact: boolean): Promise<Ready> {
@@ -222,7 +228,7 @@ async function makeReady(server: OwnServer, model: string, wanted: number, doFet
   if (r.status >= 400) throw new Error(`LM Studio couldn't load ${model}: ${errorIn(r.body) ?? `error ${r.status}`}`);
   const context = num(field(field(r.body, "load_config"), "context_length")) ?? want;
   granted.set(place, context);
-  return { id: str(field(r.body, "instance_id")) ?? model, context, ...quiet };
+  return { id: str(field(r.body, "instance_id")) ?? model, context, ...quiet, fresh: true };
 }
 
 export function errorIn(body: unknown): string | undefined {
@@ -246,8 +252,8 @@ const SHORT_JOBS = new Set(["title", "vision", "settings-test", "learn"]);
 export function ownServerModel(server: OwnServer, modelId: string, context: number, agent: string | undefined, doFetch: typeof fetch): LanguageModel {
   const short = SHORT_JOBS.has(agent ?? "");
   const isQuiet = (o: LanguageModelV4CallOptions) => short || o.reasoning === "none";
-  const inner = async (o: LanguageModelV4CallOptions): Promise<LanguageModelV4> => {
-    const now = await ready(server, modelId, context, doFetch);
+  const place = `${server.url} ${modelId}`;
+  const inner = (now: Ready, o: LanguageModelV4CallOptions): LanguageModelV4 => {
     if (server.kind === "ollama") {
       return ollamaModel({ url: server.url, headers: authorization(server.apiKey), model: now.id, context: now.context, think: isQuiet(o) ? false : undefined, fetch: doFetch });
     }
@@ -257,28 +263,72 @@ export function ownServerModel(server: OwnServer, modelId: string, context: numb
   };
   // Not every server knows the word for "don't think", so it isn't sent along.
   const plain = (o: LanguageModelV4CallOptions) => ({ ...plainRequest(o, short), reasoning: undefined });
+  /**
+   * LM Studio can drop a model (a crash, its own unloading), and then loads it by itself for the
+   * next request, with its default context instead of ours. So after a failure we look again, and
+   * when the model had to be loaded, the request is sent once more.
+   */
+  const send = async <T>(o: LanguageModelV4CallOptions, run: (now: Ready) => PromiseLike<T>): Promise<T> => {
+    const now = await ready(server, modelId, context, doFetch);
+    try {
+      return await run(now);
+    } catch (err) {
+      if (o.abortSignal?.aborted) throw err;
+      if (server.kind !== "lmstudio") throw asError(err);
+      readyNow.clear();
+      const again = await ready(server, modelId, context, doFetch);
+      if (!again.fresh) throw asError(err);
+      console.warn("[own-server] the model was no longer loaded as we left it; loaded it again", String(asError(err)));
+      return await Promise.resolve(run(again)).catch((e) => {
+        throw asError(e);
+      });
+    }
+  };
   return {
     specificationVersion: "v4",
     provider: "own-server",
     modelId,
     supportedUrls: {},
     doGenerate: async (o) => {
-      if (server.kind === "lmstudio" && isQuiet(o)) {
+      if (server.kind === "lmstudio" && isQuiet(o) && !noisy.has(place)) {
         const now = await ready(server, modelId, context, doFetch);
         const answer = now.quiet ? await withoutThinking(server, now.id, plain(o), doFetch) : null;
-        if (answer) return answer;
+        if (answer === "failed") {
+          noisy.add(place);
+          readyNow.clear();
+        } else if (answer) return answer;
       }
-      return (await inner(o)).doGenerate(plain(o));
+      return send(o, (now) => inner(now, o).doGenerate(plain(o)));
     },
-    doStream: async (o) => (await inner(o)).doStream(plain(o)),
+    doStream: async (o) => {
+      const r = await send(o, (now) => startedStream(inner(now, o), plain(o)));
+      const readable = new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
+        transform: (part, out) => out.enqueue(part.type === "error" ? { ...part, error: asError(part.error) } : part),
+      });
+      return { ...r, stream: r.stream.pipeThrough(readable) };
+    },
   };
+}
+
+/** What the server said went wrong, in words: some errors arrive as bare objects, or as just "Bad Request". */
+function asError(err: unknown): Error {
+  if (!(err instanceof Error)) return new Error(str(err) ?? errorIn({ error: err }) ?? `Your model server reported an error: ${(JSON.stringify(err) ?? "").slice(0, 300)}`);
+  const body = (err as { responseBody?: string }).responseBody;
+  if (!body) return err;
+  try {
+    const said = errorIn(JSON.parse(body));
+    if (said) err.message = said;
+  } catch {
+    // Not JSON: its message stays.
+  }
+  return err;
 }
 
 /**
  * One question to LM Studio through its own API, the only one where thinking can be turned off.
- * It takes plain text and no tools of ours. Null: ask the usual way instead.
+ * It takes plain text and no tools of ours. Null: this question doesn't fit it. Either way, ask the usual way then.
  */
-async function withoutThinking(server: OwnServer, model: string, o: LanguageModelV4CallOptions, doFetch: typeof fetch): Promise<LanguageModelV4GenerateResult | null> {
+async function withoutThinking(server: OwnServer, model: string, o: LanguageModelV4CallOptions, doFetch: typeof fetch): Promise<LanguageModelV4GenerateResult | null | "failed"> {
   const system = o.prompt.find((m) => m.role === "system");
   const [question, ...more] = o.prompt.filter((m) => m.role !== "system");
   if (o.tools?.length || o.responseFormat?.type === "json" || more.length || question?.role !== "user") return null;
@@ -295,12 +345,12 @@ async function withoutThinking(server: OwnServer, model: string, o: LanguageMode
     body = await res.json();
   } catch (err) {
     if (o.abortSignal?.aborted) throw err;
-    return null;
+    return "failed";
   }
   const text = rows(field(body, "output")).map((p) => (p.type === "message" ? (str(p.content) ?? "") : "")).join("").trim();
   if (!text) {
     console.warn("[own-server] no answer without thinking", errorIn(body) ?? "");
-    return null;
+    return "failed";
   }
   const input = num(field(field(body, "stats"), "input_tokens"));
   const output = num(field(field(body, "stats"), "total_output_tokens"));
