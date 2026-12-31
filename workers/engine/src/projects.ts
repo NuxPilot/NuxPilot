@@ -37,7 +37,7 @@ export function slugify(text: string, max = 48): string {
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+      .replace(/^-|-$/g, "")
       .slice(0, max)
       .replace(/-+$/, "") || "project"
   );

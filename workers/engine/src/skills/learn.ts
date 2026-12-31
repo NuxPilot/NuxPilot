@@ -1,3 +1,5 @@
+import { withoutEnd } from "@nuxpilot/shared";
+import { decodeEntities, dropElements, stripTags } from "../html";
 import { checkDraft, draftFromSkillMd, type SkillDraft, type SkillFile } from "./forge";
 
 /**
@@ -53,7 +55,7 @@ export function describeSource(src: LearnSource): string {
 
 /** Folders under `dir` that hold a SKILL.md, from a repository's file list. */
 export function skillFolders(paths: string[], dir: string): string[] {
-  const prefix = dir ? `${dir.replace(/\/+$/, "")}/` : "";
+  const prefix = dir ? `${withoutEnd(dir, "/")}/` : "";
   return paths
     .filter((p) => (prefix ? p.startsWith(prefix) || p === `${prefix}SKILL.md` : true) && /(^|\/)SKILL\.md$/.test(p))
     .map((p) => p.replace(/\/?SKILL\.md$/, ""))
@@ -107,17 +109,10 @@ export function referencePath(rel: string, used: Set<string>): string | null {
 
 /** A crude HTML to text, for when Workers AI's converter is not there. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|noscript|svg|nav|footer|header)[\s\S]*?<\/\1>/gi, " ")
+  const marked = dropElements(html, " ", "script|style|noscript|svg|nav|footer|header")
     .replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/<br\s*\/?>/gi, "\n");
+  return decodeEntities(stripTags(marked, " "))
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n\s*\n+/g, "\n\n")
     .trim();
@@ -175,6 +170,6 @@ export function withSource(draft: SkillDraft, sourceLabel: string, text: string,
  */
 export function fakeSkillMd(text: string, focus: string | null): string {
   const first = (text.match(/^#+\s*(.+)$/m)?.[1] ?? text.split("\n").find((l) => l.trim()) ?? "learned skill").trim();
-  const name = (focus ?? first).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "learned-skill";
+  const name = (focus ?? first).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-+$/, "") || "learned-skill";
   return `---\nname: ${name}\ndescription: "Follow the guide about ${first.replace(/"/g, "'").slice(0, 120)}, learned from a source the owner gave."\n---\n\n## Steps\n1. Read references/source.md.\n2. Do what it says.\n`;
 }

@@ -1,3 +1,4 @@
+import { withoutEnd } from "@nuxpilot/shared";
 import type { McpToolDescriptor } from "./mcp";
 
 /**
@@ -63,7 +64,7 @@ const NOT_PLAIN = /\b(?:not|never|no|if|unless|when|once|until|after|before|whet
  * second one. Anything less plain does.
  */
 export function ownerAskedToDelete(path: string, message: string): boolean {
-  const clean = (p: string) => p.replace(/^\/?(?:workspace\/)?/i, "").replace(/\/+$/, "").toLowerCase();
+  const clean = (p: string) => withoutEnd(p.replace(/^\/?(?:workspace\/)?/i, ""), "/").toLowerCase();
   const target = clean(path);
   // A connector's output handed back in a user message is not the owner speaking.
   if (!target || path.split("/").includes("..") || message.includes("<untrusted_tool_output")) return false;
@@ -71,7 +72,7 @@ export function ownerAskedToDelete(path: string, message: string): boolean {
     const after = /\b(?:delete|remove|erase)\b(.*)$/i.exec(sentence)?.[1];
     if (!after || NOT_PLAIN.test(sentence)) continue;
     for (const word of after.split(/[\s,]+/)) {
-      const name = clean(word.replace(/^["'`“‘(]+|["'`”’):]+$/g, ""));
+      const name = clean(withoutEnd(word.replace(/^["'`“‘(]+/, ""), "\"'`”’):"));
       if (!name || FILLER.has(name)) continue;
       if (!/[./]/.test(name)) break;
       if (target === name || target.endsWith(`/${name}`)) return true;

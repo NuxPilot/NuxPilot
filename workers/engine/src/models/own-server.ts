@@ -1,5 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4GenerateResult, LanguageModelV4Prompt, LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import { withoutEnd } from "@nuxpilot/shared";
 import { extractReasoningMiddleware, type LanguageModel, wrapLanguageModel } from "ai";
 import { startedStream } from "./fallback";
 import { ollamaModel } from "./ollama";
@@ -60,7 +61,7 @@ export function serverUrl(typed: string, home: boolean): string {
     if (PRIVATE.test(url.hostname)) throw new Error("This NuxPilot runs on Cloudflare, which can't reach an address on your home network. Give the server a public https address, for example with a Cloudflare Tunnel, or run NuxPilot in Docker.");
     if (url.protocol !== "https:") throw new Error("Use an https:// address: your chats and key would otherwise cross the internet unprotected.");
   }
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, "").replace(/\/v1$/, "");
+  return withoutEnd(`${url.origin}${url.pathname}`, "/").replace(/\/v1$/, "");
 }
 
 const authorization = (key?: string | null): Record<string, string> => (key ? { authorization: `Bearer ${key}` } : {});
