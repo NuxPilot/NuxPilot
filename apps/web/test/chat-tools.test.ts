@@ -31,6 +31,9 @@ describe("tool calls in the chat", () => {
     expect(toolSummary(blocked)).toBe("Delete /a.txt");
     expect(toolSuffix(blocked)).toBe("blocked for safety");
     expect(toolFailed(blocked)).toBe(true);
+    const output = "Blocked for safety: ...";
+    expect(toolSummary(part("web_fetch", { input: { url: "https://www.bbc.com/news" }, output }))).toBe("Read https://www.bbc.com/news");
+    expect(toolSummary(part("browser", { input: { code: "x" }, output }))).toBe("Use the browser");
   });
 
   test("a skill that wasn't saved says so", () => {

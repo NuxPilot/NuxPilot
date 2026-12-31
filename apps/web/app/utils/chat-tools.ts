@@ -25,6 +25,8 @@ const blockedVerbs: Record<string, string> = {
   propose_skill: "Propose a skill",
   learn_skill: "Learn a skill",
   delete: "Delete",
+  web_fetch: "Read",
+  browser: "Use the browser",
 };
 
 export function toolSummary(p: ToolPart) {
@@ -32,8 +34,8 @@ export function toolSummary(p: ToolPart) {
   const name = toolName(p);
   if (toolBlocked(p)) {
     if (name.startsWith("mcp_")) return `Connector: ${name.slice(4)}`;
-    const path = name === "delete" && typeof i.path === "string" ? ` ${i.path}` : "";
-    return `${blockedVerbs[name] ?? name}${path}`;
+    const what = name === "delete" ? i.path : name === "web_fetch" ? (i.url ?? "a web page") : undefined;
+    return `${blockedVerbs[name] ?? name}${typeof what === "string" ? ` ${what}` : ""}`;
   }
   if (name === "web_search" && i.query) return `Searched the web for “${i.query}”`;
   if (name === "web_fetch" && i.url) return `Read ${i.url}`;
