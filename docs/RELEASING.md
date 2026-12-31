@@ -6,8 +6,8 @@ People update with one command, and may skip versions. So **every release must u
 
 1. Write what changed under `## Unreleased` in `CHANGELOG.md`, for the people who use NuxPilot. (Do this with each change, not at the end.)
 2. `pnpm release 0.9.0` checks the migrations, sets the version, dates the changelog section and records the migrations in `scripts/released.json`.
-3. Commit, push to `master`, and wait for CI to pass.
-4. `git tag v0.9.0`, then `git push origin v0.9.0`.
+3. Commit it on a branch, open a pull request and merge it once CI passes. `master` doesn't take direct pushes.
+4. On the updated `master`, wait for CI to pass there too. Then `git tag v0.9.0` and `git push origin v0.9.0`. A pushed version tag can't be moved or deleted.
 
 `.github/workflows/release.yml` checks the tag again and publishes the release with `latest.json`, the file "Update available" reads. While the repository is private nobody can fetch that file, and the app treats that as "nothing newer".
 

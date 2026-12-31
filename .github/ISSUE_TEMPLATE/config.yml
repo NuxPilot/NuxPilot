@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/NuxPilot/NuxPilot/discussions
+    about: Ask for help, or suggest something new.
+  - name: Security problem
+    url: https://github.com/NuxPilot/NuxPilot/security/advisories/new
+    about: Report it privately. Please don't open an issue.

@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in NuxPilot doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Please leave out API keys, tokens, email addresses and private chats, also in screenshots and logs.
+        Common problems are covered in [Troubleshooting](https://github.com/NuxPilot/NuxPilot/blob/release/docs/user/19-troubleshooting.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead. Copy any error message exactly.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open …
+        2. Press …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: On the Version card in Settings → Backup.
+      placeholder: 0.12.1
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does NuxPilot run?
+      options:
+        - Cloudflare
+        - Docker
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: AI model
+      description: If it's about a reply. For example DeepSeek, or the free Cloudflare model.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Your browser or phone, the messaging app, screenshots or logs.
