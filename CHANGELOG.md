@@ -4,6 +4,9 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+**Security**
+- Docker: updated the package that handles live connections (`ws`), which could be made to crash or run out of memory. Installs on Cloudflare weren't affected.
+
 ## 0.12.1 (2026-12-31)
 
 **Changed**
