@@ -17,6 +17,7 @@ The assistant is called **Pilot** until you rename it (Settings → Personalise)
 - **User guide: [docs/user](docs/user/README.md)** (installing, setting up channels, and every feature).
 - Developer docs: [build plan](docs/PLAN.md), [testing](docs/TESTING.md), [releasing](docs/RELEASING.md), and one file per phase in [docs](docs).
 - [What changed in each version](CHANGELOG.md)
+- **Help out:** [report a bug, ask a question or change the code](CONTRIBUTING.md). Security problems: [report them privately](SECURITY.md).
 
 ## Licence
 
