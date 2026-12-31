@@ -4,6 +4,8 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+## 0.12.3 (2026-12-31)
+
 **Security**
 - Messages, emails and web pages built to be slow to read can no longer freeze Pilot or the chat page. A message ending in a list of about 30 attachments could be enough.
 
