@@ -1,5 +1,5 @@
 {
-  "version": "0.12.1",
+  "version": "0.12.2",
   "database": {
     "0000_init.sql": "ca120a2ac66b0f65b16397a9a5a3d0ebf1ef4754b5064f4225b713ac8e2e7d91",
     "0001_access_key_expiry.sql": "0c1dcd09af3b848526e5e119fe85482b4c479f43f1b3b77f7d6e10efb9be8e7f",
