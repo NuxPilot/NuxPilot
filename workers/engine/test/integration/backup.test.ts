@@ -106,7 +106,7 @@ describe("backup", () => {
   });
 
   it("carries the owner's settings, never a key, and keeps what is already set", async () => {
-    await db().insert(schema.credentials).values({ id: "bk-key", userId: "bk-g", name: "llm:chat", kind: "llm", ciphertext: "sealed-bytes", iv: "iv", keyVersion: 1, hint: "9999" });
+    await db().insert(schema.credentials).values({ id: "bk-key", userId: "bk-g", name: "llm:chat", kind: "llm", ciphertext: "sealed-bytes", iv: "iv", keyVersion: 1, hint: "zz99" });
     await db().insert(schema.modelProfiles).values([
       { id: "bk-g:chat", userId: "bk-g", role: "chat", label: "chat model", provider: "direct_byok", model: "deepseek-chat", vendor: "deepseek", credentialId: "bk-key", active: true },
       { id: "bk-g:background", userId: "bk-g", role: "background", label: "background model", provider: "workers_ai", model: "@cf/test/model", active: true },
@@ -129,7 +129,7 @@ describe("backup", () => {
     });
     const b = readZip(zip);
     expect(b.preferences!.models).toHaveLength(2);
-    expect(JSON.stringify(b)).not.toMatch(/sealed-bytes|bk-key|9999/);
+    expect(JSON.stringify(b)).not.toMatch(/sealed-bytes|bk-key|zz99/);
 
     await inHub("bk-h", async (hub) => {
       const post = async () => (await (await hub.onRequest(new Request("https://x/agents/hub/bk-h/import", { method: "POST", body: zip }))).json()) as { settings: string[]; notes: string[] };

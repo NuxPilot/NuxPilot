@@ -49,6 +49,7 @@ import {
   forgeTools,
   hubBrowserTool,
   imageTool,
+  refusalsAsText,
   taskTools,
   workspaceTools,
 } from "./chat-tools";
@@ -295,11 +296,11 @@ export class Chat extends Think<Env> {
 
   getTools(): ToolSet {
     const tools = this.#baseTools();
-    if (!this.env.LOADER) return tools;
+    if (!this.env.LOADER) return refusalsAsText(tools);
     // Code can call only tools that change nothing the taint gate guards (see run-code.ts).
     const forCode: ToolSet = { ...fileTools(codeFiles({ hub: () => parentHub(this) })) };
     for (const name of ["web_search", "web_fetch", "search_files", "search_chats", "read_chat"]) if (tools[name]) forCode[name] = tools[name]!;
-    return { ...tools, run_code: runCodeTool({ loader: this.env.LOADER, tools: this.#obeyRules(forCode), failedAlone: (id) => this.#ownFailures.add(id) }) };
+    return refusalsAsText({ ...tools, run_code: runCodeTool({ loader: this.env.LOADER, tools: this.#obeyRules(forCode), failedAlone: (id) => this.#ownFailures.add(id) }) });
   }
 
   /**

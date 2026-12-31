@@ -100,6 +100,22 @@ export function workspaceTools(ctx: ChatToolContext): ToolSet {
 }
 
 /**
+ * A call refused in beforeToolCall gets the reason as its output: a sentence, not the tool's own
+ * kind of result. A tool that turns its result into text for the model (web_fetch renders a page)
+ * would fail on it, and end the reply. So a sentence goes to the model as it is.
+ */
+export function refusalsAsText(tools: ToolSet): ToolSet {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, t]) => {
+      const render = t.toModelOutput;
+      if (!render) return [name, t];
+      const toModelOutput = (o: Parameters<typeof render>[0]) => (typeof o.output === "string" ? { type: "text" as const, value: o.output } : render(o));
+      return [name, { ...t, toModelOutput } as typeof t];
+    }),
+  );
+}
+
+/**
  * Think's `delete`, whose answer also says how many items the folder still holds, so the model has
  * no need to guess. Only a number: file names can come from outside, and this tool's output is
  * trusted (safety.ts).
