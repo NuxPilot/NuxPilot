@@ -40,7 +40,7 @@ async function createOwner() {
       <UFormField label="Password" name="password" required help="At least 12 characters. You can add a passkey next.">
         <UInput v-model="state.password" type="password" minlength="12" autocomplete="new-password" class="w-full" />
       </UFormField>
-      <UFormField v-if="me?.setupNeedsToken" label="Setup token" name="setupToken" required help="The SETUP_TOKEN secret set on this deployment.">
+      <UFormField v-if="me?.setupNeedsToken" label="Setup token" name="setupToken" required help="Setup showed it at the end of the install. It's also in .nuxpilot/secrets.json, as SETUP_TOKEN. In Docker, it's in the log.">
         <UInput v-model="state.setupToken" type="password" autocomplete="off" class="w-full" />
       </UFormField>
       <UButton type="submit" label="Create owner account" block :disabled="!ready" :loading="busy" />

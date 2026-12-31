@@ -4,6 +4,12 @@ What changed for the people who use NuxPilot, newest first. Versions below 1.0.0
 
 ## Unreleased
 
+**Changed**
+- Setup waits until your new address answers steadily, and shows fewer warnings that don't matter. The setup page says where to find the setup token.
+
+**Fixed**
+- A reply no longer stops with "Cannot read properties of undefined (reading 'length')" when Pilot tries to open a web address it wasn't shown. A chat where this happened works again after the update.
+
 ## 0.12.0 (2026-12-30)
 
 **New**

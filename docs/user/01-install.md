@@ -30,8 +30,8 @@ cd NuxPilot
 pnpm nuxpilot setup
 ```
 
-Setup does the rest:
-1. Opens your browser to sign in to Cloudflare. Press **Allow**. It then shows which account it's using.
+Setup takes a few minutes, most of it downloading and building. It does the rest:
+1. Opens your browser to sign in to Cloudflare. Press **Allow**. If this computer is already signed in, it skips this. It then shows which account it's using.
 2. Asks whether to use your own domain. Press Enter for a free `workers.dev` address.
 3. Creates the database (`nuxpilot-db`) and the file storage (`nuxpilot-files`).
 4. Makes the secrets.
@@ -46,6 +46,8 @@ At the end it shows your web address, a **setup token**, and `CREDENTIALS_KEY_V1
 ### 3. Create your owner account
 
 Open the address with the setup token to hand, and go on to [First steps](02-first-steps.md).
+
+If the page isn't found, wait a minute and refresh. A new address can take a few minutes to work everywhere.
 
 ## The .nuxpilot folder
 

@@ -224,7 +224,7 @@ export async function setup(ctx) {
   if (upload.engine?.CREDENTIALS_KEY_V1) {
     ctx.log(`\nKeep a copy of this key in a password manager. Without it, stored API keys and sign-ins can't be read:\n  CREDENTIALS_KEY_V1 = ${all.CREDENTIALS_KEY_V1}`);
   }
-  if (!live.web) ctx.log(`\nNext: open ${url ?? "the address above"}/setup and create your owner account.\n  Setup token: ${all.SETUP_TOKEN}`);
+  if (!live.web) ctx.log(`\nNext: open ${url ?? "the address above"}/setup and create your owner account.\n  Setup token: ${all.SETUP_TOKEN}\nIf the page isn't found, wait a minute and refresh: a new address takes a moment to work everywhere.`);
   if (Object.keys(upload).length) ctx.log(`\nThe secrets are also in ${ctx.folder}/secrets.json on this computer. Don't share that folder.`);
 }
 
@@ -253,6 +253,19 @@ export async function deploy(ctx, secrets = {}) {
   return url;
 }
 
+/**
+ * Whether a new address works. For the first minute or two it can answer one moment and be "not
+ * found" the next, so one good answer isn't enough: it takes several in a row.
+ */
+export async function answersSteadily(check, wait, { inARow = 5, tries = 30 } = {}) {
+  for (let i = 0, good = 0; i < tries; i++) {
+    good = (await check()) ? good + 1 : 0;
+    if (good === inARow) return true;
+    await wait();
+  }
+  return false;
+}
+
 /** The address in the events wrangler writes to WRANGLER_OUTPUT_FILE_PATH. */
 export function deployedUrl(events) {
   for (const line of events.split("\n").reverse()) {
@@ -277,7 +290,8 @@ export function realContext(root, options) {
   };
   const wranglerBin = join(dirname(createRequire(join(engineDir, "package.json")).resolve("wrangler/package.json")), "bin/wrangler.js");
   const ts = createRequire(join(webDir, "package.json"))("typescript"); // its parser reads JSONC
-  const env = { ...process.env };
+  // Without its banner, wrangler also leaves out its advice to install another tool.
+  const env = { ...process.env, WRANGLER_HIDE_BANNER: "true" };
 
   function wrangler(args, { in: where, show = false, assumeYes = !show, extraEnv = {} } = {}) {
     const at = where ? place[where] : { cwd: root };
@@ -342,13 +356,14 @@ export function realContext(root, options) {
       }
     },
     async healthy(url) {
-      for (let i = 0; i < 12; i++) {
+      const check = async () => {
         try {
-          if ((await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(5000) })).ok) return true;
-        } catch {}
-        await new Promise((r) => setTimeout(r, 5000));
-      }
-      return false;
+          return (await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(5000) })).ok;
+        } catch {
+          return false;
+        }
+      };
+      return answersSteadily(check, () => new Promise((r) => setTimeout(r, 2000)));
     },
   };
 }

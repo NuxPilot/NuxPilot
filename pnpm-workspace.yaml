@@ -4,6 +4,13 @@ packages:
   - "packages/*"
   - "selfhost"
 
+# These packages' install scripts aren't needed here. Listed, pnpm doesn't warn about them.
+ignoredBuiltDependencies:
+  - core-js-pure
+  - esbuild
+  - vue-demi
+  - workerd
+
 # Patched versions of build-time packages that their parents still ask for in an old, vulnerable
 # version (nitropack, pulled in by Nuxt's modules, and drizzle-kit). None of them ship in the Workers.
 overrides:

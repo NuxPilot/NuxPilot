@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { cleanDomain, cleanName, deploy, deployedUrl, engineConfig, parseJson, RELEASES, setup, webConfig } from "./install.mjs";
+import { answersSteadily, cleanDomain, cleanName, deploy, deployedUrl, engineConfig, parseJson, RELEASES, setup, webConfig } from "./install.mjs";
 
 const BASE = {
   name: "x",
@@ -69,6 +69,19 @@ test("a new install makes everything, in order, and says what to do next", async
   assert.equal(state.configs.engine.d1_databases[0].database_id, "db1");
   assert.equal(state.configs.web.d1_databases[0].database_id, "db1");
   assert.match(state.log.join("\n"), new RegExp(`/setup[^]*Setup token: ${state.files.secrets.SETUP_TOKEN}`));
+});
+
+test("a new address counts as working after several good answers in a row", async () => {
+  const asks = (answers) => {
+    let n = 0;
+    return { check: async () => answers[n++] ?? false, wait: async () => {}, asked: () => n };
+  };
+  const flaky = asks([true, true, false, true, true, true]);
+  assert.equal(await answersSteadily(flaky.check, flaky.wait, { inARow: 3, tries: 10 }), true);
+  assert.equal(flaky.asked(), 6);
+  const dead = asks([true, false]);
+  assert.equal(await answersSteadily(dead.check, dead.wait, { inARow: 3, tries: 10 }), false);
+  assert.equal(dead.asked(), 10);
 });
 
 test("on an existing install no secret is made, uploaded or replaced", async () => {
