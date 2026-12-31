@@ -12,7 +12,7 @@ function* elements(html: string, names?: string): Generator<{ name: string; star
     const name = m[0].slice(1).toLowerCase();
     if (unclosed.has(name)) continue;
     const comment = name === "!--";
-    const closing = comment ? /-->/g : new RegExp(`</${name}(?=[\\s/>])`, "gi");
+    const closing = comment ? /--!?>/g : new RegExp(`</${name}(?=[\\s/>])`, "gi");
     // "<!-->" is a whole comment.
     closing.lastIndex = comment ? m.index + 2 : opening.lastIndex;
     const close = closing.exec(html);

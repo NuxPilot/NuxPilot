@@ -14,7 +14,7 @@ describe("reading HTML", () => {
     // An element of another name, an unclosed one, and an empty comment.
     expect(dropElements("<header>a</header><head>b</head>", "", "head")).toBe("<header>a</header>");
     expect(dropElements("a<script>b<style>c</style>d", "", "script|style")).toBe("a<script>bd");
-    expect(dropElements("<!-->a<!-- b -->c", "")).toBe("ac");
+    expect(dropElements("<!-->a<!-- b -->c<!-- d --!>e", "")).toBe("ace");
   });
   it("finds what is inside an element", () => {
     expect(insides("<h1 class='x'>A <b>b</b></h1><!-- <h1>no</h1> --><h1>C</h1>", "h1")).toEqual(["A <b>b</b>", "C"]);
