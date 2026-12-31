@@ -47,8 +47,11 @@ export const normalizeCode = (code: string) => code.replace(/[\s-]/g, "");
 export const formatCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
 export function randomCode(): string {
-  const [n] = crypto.getRandomValues(new Uint32Array(1));
-  return String(n! % 1_000_000).padStart(6, "0");
+  // Numbers past the last whole million are drawn again, so every code is equally likely.
+  let n: number;
+  do n = crypto.getRandomValues(new Uint32Array(1))[0]!;
+  while (n >= 4_294_000_000);
+  return String(n % 1_000_000).padStart(6, "0");
 }
 
 export async function findIdentity(env: Env, platform: string, platformUserId: string): Promise<LinkedIdentity | null> {
@@ -238,4 +241,4 @@ export async function accountEmail(env: Env, userId: string): Promise<string | n
 }
 
 export const normalizeEmail = (address: string) => address.trim().toLowerCase();
-export const looksLikeEmail = (address: string) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address);
+export const looksLikeEmail = (address: string) => /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/.test(address);

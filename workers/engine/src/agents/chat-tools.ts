@@ -1,5 +1,5 @@
 import { MAIN_CHAT_ID } from "./hub/types";
-import { NOTICE_PREFERENCES } from "@nuxpilot/shared";
+import { NOTICE_PREFERENCES, withoutEnd } from "@nuxpilot/shared";
 import { createAITools } from "@cloudflare/computer/tools/ai-sdk";
 import { browserTool, type BrowserTool, type BrowserToolOutput } from "agents/browser/ai-sdk";
 import { tool, type ToolSet } from "ai";
@@ -127,7 +127,7 @@ export function deleteTool(ctx: Pick<ChatToolContext, "hub">, workspace: Paramet
     execute: async (input: { path: string }, options: never) => {
       const out = (await (base.execute as (i: unknown, o: unknown) => unknown)(input, options)) as object;
       if (!out || typeof out !== "object" || "error" in out) return out;
-      const folder = input.path.replace(/\/+$/, "").replace(/\/[^/]*$/, "");
+      const folder = withoutEnd(input.path, "/").replace(/\/[^/]*$/, "");
       try {
         const left = (await (await ctx.hub()).codeListFiles(folder)).length;
         return { ...out, folder: left ? `${folder} is not empty: it still holds ${left} item${left === 1 ? "" : "s"}` : `${folder} is now empty` };

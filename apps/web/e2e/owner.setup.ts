@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test as setup } from "@playwright/test";
 import { OWNER_FILE } from "./owner";
@@ -7,7 +8,7 @@ import { holdScripts } from "./slow-start";
 // A fresh instance sends everyone to /setup; the first account becomes the owner.
 setup("create the owner through /setup", async ({ page, request }) => {
   const email = `owner-${Date.now()}@e2e.test`;
-  const password = `e2e-${Math.random().toString(36).slice(2)}-Pass!`;
+  const password = `e2e-${randomUUID()}-Pass!`;
 
   // Typed before the page has finished loading: nothing may be lost.
   const release = await holdScripts(page);

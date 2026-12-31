@@ -1,5 +1,6 @@
 import { DynamicWorkerExecutor } from "@cloudflare/codemode";
 import { createCodeTool } from "@cloudflare/codemode/ai";
+import { withoutEnd } from "@nuxpilot/shared";
 import { tool, type Tool, type ToolSet } from "ai";
 import { z } from "zod";
 
@@ -35,7 +36,7 @@ export interface CodeFiles {
 
 /** A path inside /workspace, tidied; throws for anything else. */
 export const workspacePath = (p: string) => {
-  const path = p.trim().replace(/\/+$/, "") || "/workspace";
+  const path = withoutEnd(p.trim(), "/") || "/workspace";
   if (!(path === "/workspace" || path.startsWith("/workspace/")) || path.split("/").includes("..")) {
     throw new Error("Paths must be inside /workspace");
   }

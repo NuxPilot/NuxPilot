@@ -1,5 +1,6 @@
 import { createMimeMessage } from "mimetext";
 import { addressParser } from "postal-mime";
+import { decodeEntities, dropElements, stripTags } from "../html";
 
 /**
  * Email channel helpers. Mail reaches the engine through Cloudflare Email Routing ("Send to a
@@ -168,19 +169,14 @@ export function stripQuoted(text: string): string {
 
 /** Plain text from an HTML-only message (no DOM in Workers; good enough for a prompt). */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, "")
+  const marked = dropElements(html, "", "script|style|head")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "- ")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/[ \t]+\n/g, "\n")
+    .replace(/<li(?=[\s>])/gi, "- <li");
+  return decodeEntities(stripTags(marked, ""))
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

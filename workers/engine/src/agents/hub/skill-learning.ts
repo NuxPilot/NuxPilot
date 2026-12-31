@@ -1,5 +1,6 @@
 import { isFakeModel } from "../../models/fake";
 import { createDb, DEFAULT_ASSISTANT_NAME, getAssistantName } from "@nuxpilot/db";
+import { withoutEnd } from "@nuxpilot/shared";
 import { generateText } from "ai";
 import { convertToText, isConvertible } from "../../doc-index";
 import { withMainHeading } from "../../page-headings";
@@ -157,7 +158,7 @@ export class SkillLearning extends HubService {
       if (!res.ok) throw new Error(`Couldn't read ${path} from GitHub (${res.status}).`);
       return new TextDecoder().decode(await this.#learnBytes(res));
     };
-    const dir = src.dir.replace(/\/+$/, "");
+    const dir = withoutEnd(src.dir, "/");
     const folders = skillFolders(paths, dir);
     const folder = folders.length === 1 ? folders[0]! : folders.includes(dir) ? dir : null;
     if (folder === null && folders.length > 1) {

@@ -1,3 +1,4 @@
+import { dropElements } from "../html";
 import { pickSkillFiles, skillFolders } from "../skills/learn";
 
 /**
@@ -69,9 +70,7 @@ export function splitEntries(text: string): string[] {
  * "_(fill this in)_" prompts and lines left empty after a label. Empty when nothing real is left.
  */
 export function meaningful(text: string): string {
-  const lines = text
-    .replace(/\r\n/g, "\n")
-    .replace(/<!--[\s\S]*?-->/g, "")
+  const lines = dropElements(text.replace(/\r\n/g, "\n"), "")
     .split("\n")
     .filter((l) => !/^\s*[-*]?\s*_\(.*\)_\s*$/.test(l) && !/^\s*[-*]\s*\*{0,2}[^:*]{1,40}\*{0,2}:\s*\*{0,2}\s*$/.test(l));
   const out = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
